@@ -44,16 +44,14 @@
 
 ## What Ruby is
 
-Ruby is a Windows desktop app for studying chess. Open a game, a puzzle, a lecture or a diagram, start detection, and Ruby looks for the board in the picture on your display. It works out which piece stands on which square, hands the position to a chess engine and shows the moves that come back, both in its own window and as arrows on the board you are looking at.
+Ruby is a high-performance external chess advisor that automatically detects any on-screen chessboard and visually recommends the best moves using its own native human-like C++ engine, Maia-3 or Stockfish 19. Open a game, a puzzle, a lecture or a diagram, start detection, and Ruby looks for the board in the picture on your display. It works out which piece stands on which square, hands the position to a chess engine and shows the moves that come back, both in its own window and as arrows on the board you are looking at.
 
 You never type in a position, and there is nothing to connect or install in your browser. Ruby reads the pixels on the screen, so it does not matter whether the board belongs to a website, a program, a video or a PDF, as long as it is a flat, digital board.
 
-It is useful when you want to
+Ruby can shrink to system-tray and make it's advisor overlay can be hidden from recordings, screenshots and screenshare while remaining visible on your screen.
 
-- go through finished games and see where the evaluation turned,
-- check diagrams in articles, e-books and videos without setting them up by hand,
-- get a second opinion while practicing against a computer,
-- compare what an engine calculates with what people of a certain rating would play.
+### How it looks in-game (chess.com)
+<img width="900" alt="image" src="https://github.com/user-attachments/assets/3ec8dfb9-2715-4adf-82ba-2716636af57d" />
 
 ### How it differs from a chess engine
 
