@@ -1,0 +1,65 @@
+Ruby itself is free software under the GNU General Public License, version 3 (Ruby.txt). It comes with
+no warranty. Its source code is at https://github.com/woahwoahwoahwoahwoahwoah/ruby.
+
+Ruby works with software written by others. This file names the parts that are passed on together
+with Ruby and the terms they come under. The texts of the licenses are in this folder.
+
+
+Stockfish 19
+------------
+Ruby comes with an engine of its own, engines/ruby.exe, and offers Stockfish as another one to choose
+from. The advisor then shows what Stockfish calculates. Stockfish is not part of Ruby and was not made
+by Ruby's author. It is a separate program by the Stockfish developers, whose names are listed in the
+file AUTHORS in stockfish-19-source.zip.
+
+  Website    https://stockfishchess.org
+  Release    https://github.com/official-stockfish/Stockfish/releases/tag/sf_19
+  License    GNU General Public License, version 3 (Stockfish.txt)
+
+engines/stockfish-windows-x86-64-universal.exe is the program from the official Windows package of that
+release. It has not been changed. All other files of the package are in stockfish-19-source.zip, unchanged
+as well. Ruby starts the program as a process of its own and talks to it over UCI, the usual text protocol
+for chess engines.
+
+The source code this exact program was built from is in the folder src of that archive and at the address
+above. The neural network, nn-1a298aa575a0.nnue, is built into the program and can be downloaded from
+https://tests.stockfishchess.org/api/nn/nn-1a298aa575a0.nnue. It was trained on data from the Leela Chess
+Zero project, which is available under the Open Database License.
+
+When you pass on a copy of Ruby, keep the licenses folder, so that the license and the source code stay
+with the program. You may run, study, share and change Stockfish under the terms of the GNU General Public
+License. It comes with no warranty.
+
+
+Maia-3
+------
+The third engine to choose from. Maia-3 is a set of neural networks that tell which moves people play. They
+were made by the Computational Social Science Lab (CSSLab) at the University of Toronto. The files in
+engines/models are the published models. Nothing in them has been changed.
+
+  Code       https://github.com/CSSLab/maia3
+  Models     https://huggingface.co/UofTCSSLab
+  Paper      Chessformer: A Unified Architecture for Chess Modeling, https://arxiv.org/abs/2605.19091
+  License    GNU Affero General Public License, version 3 (Maia-3.txt)
+
+engines/maia.exe is not the lab's own program. It was written for Ruby, plays with the lab's models and
+comes under the same license. Its source code is in maia-3-source.zip. Ruby starts it as a process of its
+own and talks to it over UCI, as it does with Stockfish.
+
+The program calculates with ONNX Runtime and DirectML by Microsoft (ONNX-Runtime.txt, DirectML.txt).
+
+When you pass on a copy of Ruby, keep the licenses folder, so that the license and the source code stay
+with the program and the models. They come with no warranty.
+
+
+Other parts
+-----------
+  Qt              GNU LGPL, version 3 (Qt.txt), which adds to the GNU GPL, version 3 (Stockfish.txt)
+                  Source code: https://download.qt.io/official_releases/qt
+                  Parts of others in Qt: https://doc.qt.io/qt-6/licenses-used-in-qt.html
+                  The libraries in the folder runtime can be replaced by other builds of the same version.
+  OpenCV          Apache License 2.0 (OpenCV.txt, OpenCV-notices.zip)    https://opencv.org
+  ONNX Runtime    MIT License (ONNX-Runtime.txt)    https://github.com/microsoft/onnxruntime
+  Fenshot         MIT License (Fenshot.txt)    https://github.com/scoriiu/fenshot
+                  The model that recognizes the pieces. Copyright (c) 2026 Danubian Research AG
+  Visual C++      The redistributable libraries of Microsoft Visual C++, under the license of Visual Studio
