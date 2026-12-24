@@ -70,14 +70,14 @@ Ruby is that surrounding part. It sees the board, follows the game from move to 
 Ruby is written in C++20 with a Qt Quick interface. The detection engine, the game tracking, the interface and Ruby Engine were developed for this project. Stockfish, the Maia-3 models and the model that recognizes the pieces are the work of others, and [Dependencies and credits](#dependencies-and-credits) says who made what.
 
 > [!IMPORTANT]
-> Ruby is meant for study. Using an engine while you play against another person is cheating unless you both agreed to it, and chess sites and federations forbid it. Ruby only looks at the screen and draws on it. It does not click, type or play moves for you.
+> Using an engine while you play against another person is cheating unless you both agreed to it, and chess sites and federations forbid it. Ruby only looks at the screen and draws on it. It does not click, type or play moves for you. Ruby is not responsible for any bans.
 
 ## Features
 
 ### Board detection
 
 - **Searches the whole display.** You do not mark an area. Ruby looks over the entire screen and finds boards of any color in any place. The smallest board in the tests was 240 pixels wide.
-- **Several boards at once.** Every board gets a number. Pick the one you want to study from a list.
+- **Several boards at once.** Every board gets a number. Pick the one you want to analyze from a list.
 - **Keeps up with changes.** Known boards are followed on every screen update, also when their window moves. New boards are looked for in the background.
 - **Copes with awkward pictures.** Slightly rotated or tilted boards, partly covered boards and hatched print diagrams can be recognized as well.
 - **Looks past itself.** Ruby leaves its own window and overlay out of the picture, so a board behind them is still read.
@@ -781,14 +781,6 @@ Neither. All three engines run on the processor, and Ruby works offline. A graph
 <br>
 
 No. It has no function that clicks, drags or types.
-
-</details>
-
-<details>
-<summary><b>May I use it in online games?</b></summary>
-<br>
-
-Not against other people, unless you have agreed on it. Chess sites treat help from an engine during a game as cheating and close accounts for it. Analyze your games after they have finished.
 
 </details>
 
