@@ -93,7 +93,7 @@ bool UciSession::execute(const std::string& line) {
 }
 
 void UciSession::identify() {
-  std::string text = "id name Ruby 1.0\nid author the Ruby developers";
+  std::string text = "id name Ruby 1.1\nid author the Ruby developers";
   for (const EngineOption& option : engine_.options()) {
     text += "\noption name " + option.name + " type ";
     switch (option.type) {

@@ -6,7 +6,7 @@
 
 **Finds the chessboard on your screen, reads the position and shows what a chess engine would play.**
 
-[![Version 1.0.0](https://img.shields.io/badge/version-1.0.0-C81E3A?style=flat-square&labelColor=191619)](#installation-and-setup)
+[![Version 1.1.0](https://img.shields.io/badge/version-1.1.0-C81E3A?style=flat-square&labelColor=191619)](#installation-and-setup)
 [![Windows 10 and 11, 64-bit](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-C81E3A?style=flat-square&labelColor=191619)](#system-requirements)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-C81E3A?style=flat-square&labelColor=191619)](#building-from-source)
 [![Qt 6.12](https://img.shields.io/badge/Qt-6.12-C81E3A?style=flat-square&labelColor=191619)](#building-from-source)
@@ -74,7 +74,7 @@ Ruby is written in C++20 with a Qt Quick interface. The detection engine, the ga
 
 ## Features
 
-### New since version 1.0.0
+### New in version 1.1.0
 
 - **Twelve [playstyles](#playstyles)** instead of three, each with a profile of eleven parts that you can change.
 - **[Humanization](#humanization)** in five degrees, or as your own mix of ten habits. A chosen rating keeps its meaning.
@@ -82,8 +82,6 @@ Ruby is written in C++20 with a Qt Quick interface. The detection engine, the ga
 - **A [countdown](#the-countdown-before-a-move) for each move,** which hides the move until zero or runs beside it on the board.
 - **Engine and Settings pages that fill the window,** with their sections in two columns on wide displays.
 - **[Configuration files](#configuration-files) of version 2,** which hold the new settings too. Older files still load.
-
-The ZIP file of version 1.0.0 does not contain these yet. If the Releases page has nothing newer, you can [build Ruby from source](#building-from-source).
 
 ### Board detection
 
@@ -259,7 +257,7 @@ Nothing else has to be installed. Qt, OpenCV, the Visual C++ libraries and all t
 
 ### Download and start
 
-1. Download `Ruby-1.0.0-windows-x64.zip` from the [Releases](https://github.com/woahwoahwoahwoahwoahwoah/ruby/releases) page. The file is about 550 MB in size.
+1. Download `Ruby-1.1.0-windows-x64.zip` from the [Releases](https://github.com/woahwoahwoahwoahwoahwoah/ruby/releases) page. The file is about 550 MB in size.
 2. Right-click the file, choose **Extract All** and pick a folder you can write to, for example `Documents\Ruby`. Do not start Ruby from inside the ZIP file.
 3. Open the folder and start `Ruby.exe`.
 
@@ -753,7 +751,7 @@ The finished app is in `build\Release`. The build puts everything Ruby needs bes
 cpack --config build\CPackConfig.cmake -C Release
 ```
 
-This writes `build\package\Ruby-1.0.0-windows-x64.zip`, the file that goes on the Releases page.
+This writes `build\package\Ruby-1.1.0-windows-x64.zip`, the file that goes on the Releases page.
 
 ### What the build produces
 

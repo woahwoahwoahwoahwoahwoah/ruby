@@ -1083,7 +1083,7 @@ EngineKind kindOf(const QString& program)
 QString introductionOf(const QString& program)
 {
     const EngineKind engine = kindOf(program);
-    return engine == EngineKind::Ruby ? u"Ruby 1.0"_s : traitsOf(engine).name;
+    return engine == EngineKind::Ruby ? u"Ruby 1.1"_s : traitsOf(engine).name;
 }
 
 const QString Middle = u"r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"_s;
