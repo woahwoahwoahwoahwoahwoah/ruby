@@ -5,10 +5,10 @@
 #include <vector>
 
 #include "chess/position.hpp"
+#include "engine/personality.hpp"
 
 namespace ruby {
 
-// Middlegame and endgame values packed into one integer.
 class Score {
  public:
   constexpr Score() = default;
@@ -33,7 +33,6 @@ class Score {
   int packed_ = 0;
 };
 
-// clang-format off
 #define RUBY_SCORE_WEIGHTS(X)  \
   X(material, [7])             \
   X(psqt, [7][64])             \
@@ -119,7 +118,6 @@ class Score {
   X(infiltration, [1])             \
   X(pureEndgame, [1])              \
   X(constant, [1])
-// clang-format on
 
 struct ScoreWeights {
 #define RUBY_FIELD(name, dims) Score name dims;
@@ -145,7 +143,6 @@ inline constexpr int PhaseMax = 24;
 inline constexpr int DangerMgDivisor = 4096;
 inline constexpr int DangerEgDivisor = 16;
 
-// Coefficient of every weight in one evaluation, as needed to fit the weights to game results.
 struct EvalTrace {
   std::array<int, ScoreWeightCount> score{};
   std::array<std::array<int, DangerWeightCount>, ColorNb> danger{};
@@ -155,11 +152,11 @@ struct EvalTrace {
   bool specialised = false;
 };
 
-// The king terms are refreshed when a king moves or loses castling rights under the same pawns.
 struct PawnEntry {
   Key key = ~Key(0);
   Bitboard passed[ColorNb] = {};
   Score score;
+  Score structure;
   Score kingPlacement[ColorNb];
   std::uint8_t kingSquare[ColorNb] = {NoSquare, NoSquare};
   std::uint8_t castling[ColorNb] = {};
@@ -175,20 +172,27 @@ class PawnTable {
   std::vector<PawnEntry> entries_;
 };
 
-enum class Style : std::uint8_t { Solid, Balanced, Aggressive };
-
-// The preferences of the player of one side. A balanced one follows the objective evaluation.
 struct Taste {
-  Style style = Style::Balanced;
+  Taste() = default;
+  Taste(const Personality& personality, Color side);
+
   Color side = White;
+  bool any = false;
+  int attack = 0;
+  int safety = 0;
+  int activity = 0;
+  int prevention = 0;
+  int structure = 0;
+  int passed = 0;
+  int ending = 0;
+  int tension = 0;
+  int gambit = 0;
 };
 
-// Handcrafted evaluation in centipawns from the side to move.
-Value evaluate_handcrafted(const Position& pos, PawnTable& pawns, Taste taste = {});
+Value evaluate_handcrafted(const Position& pos, PawnTable& pawns, const Taste& taste = {});
 
-// Same evaluation without caching, filling the trace.
 Value evaluate_with_trace(const Position& pos, EvalTrace& trace);
 
 int game_phase(const Position& pos);
 
-}  // namespace ruby
+}

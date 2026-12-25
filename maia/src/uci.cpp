@@ -48,7 +48,7 @@ std::string list(const char* const (&choices)[N]) {
   return text;
 }
 
-}  // namespace
+}
 
 Uci::Uci(std::istream& in, std::ostream& out, std::filesystem::path models)
     : in_(in), out_(out), models_(std::move(models)), game_{*Board::from_fen(Board::Start)} {
@@ -175,7 +175,6 @@ void Uci::set_position(std::istream& words) {
   }
 }
 
-// Loads the chosen model unless it is in place already, and says what is used or what went wrong.
 bool Uci::prepare() {
   if (network_ && loaded_ == wanted_) return true;
   network_.reset();
@@ -232,7 +231,6 @@ void Uci::go(std::istream& words, int number) {
       best = player_.choose(*network_, game_, settings_, limits,
                             [&](const Report& report) { show(report, start); });
     } catch (const std::exception& error) {
-      // A graphics card can disappear at any time, for example when its driver is updated.
       network_.reset();
       send(std::string("info string error Maia-3 stopped calculating: ") + error.what());
     }
@@ -242,8 +240,6 @@ void Uci::go(std::istream& words, int number) {
   send("bestmove " + (best ? to_string(*best) : "0000"));
 }
 
-// The score is what the original program reports for the sake of chess interfaces: how much likelier a
-// win is than a loss, in thousandths. It is no evaluation in pawns.
 void Uci::show(const Report& report, Clock::time_point start) {
   const auto time = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
   std::ostringstream text;
@@ -261,4 +257,4 @@ void Uci::show(const Report& report, Clock::time_point start) {
   out_ << text.str() << std::flush;
 }
 
-}  // namespace maia
+}

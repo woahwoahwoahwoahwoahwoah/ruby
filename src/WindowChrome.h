@@ -28,13 +28,11 @@ public:
     bool maximized() const { return m_maximized; }
     bool maximizeHovered() const { return m_maximizeHovered; }
 
-    // With hides set, the window leaves the taskbar and Ruby goes on without it.
     Q_INVOKABLE void minimize();
     Q_INVOKABLE void close();
     Q_INVOKABLE void open();
     Q_INVOKABLE void toggleMaximized();
 
-    // Sent by a Ruby that finds another one running, which then opens its window.
     static unsigned openMessage();
 
     void classBegin() override {}

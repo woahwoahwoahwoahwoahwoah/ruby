@@ -9,11 +9,8 @@
 #include <optional>
 #include <utility>
 
-// UCI options and their values, in the order they are sent. An engine is not told about one it does not offer.
 using EngineOptions = QList<std::pair<QString, QString>>;
 
-// The id comes back with all that is said about the program, so that nothing said about one that has been
-// replaced since is taken for news of its successor. The options are set as soon as it has started.
 struct EngineProgram {
     quint64 id = 0;
     QString name;
@@ -26,13 +23,11 @@ struct EngineTask {
     QString position;
     EngineOptions options;
     int lines = 1;
-    int seconds = 0;
+    double seconds = 0;
     int depth = 0;
-    // The lines found at this depth are kept and come with every report. Zero keeps none.
     int glance = 0;
 };
 
-// Scores are given for the side to move.
 struct EngineScore {
     bool mate = false;
     int value = 0;
@@ -47,13 +42,10 @@ struct EngineLine {
     qint64 speed = 0;
     qint64 elapsed = 0;
     EngineScore score;
-    // Said by engines that model people: how likely they are to play the move, and how likely the game then
-    // ends in a win, a draw and a loss, in thousandths.
     std::optional<double> likelihood;
     std::optional<std::array<int, 3>> outlook;
     QStringList moves;
 
-    // Reads a line that starts with "info". Anything without a score and a move is of no interest.
     static std::optional<EngineLine> parse(const QString& text);
 };
 
@@ -65,9 +57,6 @@ struct EngineReport {
     bool finished = false;
 };
 
-// Runs a UCI chess engine as a separate process, keeps it alive between searches and starts it again
-// if it fails. Another one can be opened once it is closed. Lives on a thread of its own, so nothing here
-// can hold up the interface.
 class UciEngine : public QObject {
     Q_OBJECT
 public:

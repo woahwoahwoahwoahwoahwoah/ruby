@@ -2,11 +2,11 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
 
-// Rows that most people never need. They stay folded away until asked for.
 Column {
     id: root
 
     property bool open: false
+    property string text: open ? qsTr("Fewer settings") : qsTr("More settings")
     default property alias rows: list.data
 
     width: parent ? parent.width : 0
@@ -14,7 +14,7 @@ Column {
     AbstractButton {
         id: handle
         height: 36
-        text: root.open ? qsTr("Fewer settings") : qsTr("More settings")
+        text: root.text
         focusPolicy: Qt.StrongFocus
         onClicked: root.open = !root.open
         HoverHandler { cursorShape: Qt.PointingHandCursor }

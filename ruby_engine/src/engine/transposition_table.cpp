@@ -21,7 +21,7 @@ std::uint64_t pack(Move move, Value value, Value eval, int depth, int flags) {
 
 int stored_depth(std::uint64_t data) { return int((data >> 48) & 0xFF); }
 
-}  // namespace
+}
 
 void TranspositionTable::Deleter::operator()(Cluster* clusters) const {
   ::operator delete[](clusters, TableAlignment);
@@ -117,4 +117,4 @@ int TranspositionTable::permille_used() const {
   return int(used * 1000 / std::max<std::size_t>(1, clusters * EntriesPerCluster));
 }
 
-}  // namespace ruby
+}

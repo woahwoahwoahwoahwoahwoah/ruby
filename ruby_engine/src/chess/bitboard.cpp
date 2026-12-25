@@ -14,7 +14,7 @@ Bitboard Line[SquareNb][SquareNb];
 std::uint8_t Distance[SquareNb][SquareNb];
 SliderEntry BishopEntries[SquareNb];
 SliderEntry RookEntries[SquareNb];
-}  // namespace tables
+}
 
 namespace {
 
@@ -159,7 +159,7 @@ bool init_tables() {
 
 [[maybe_unused]] const bool TablesReady = init_tables();
 
-}  // namespace
+}
 
 std::string to_string(Bitboard b) {
   std::string text;
@@ -171,4 +171,4 @@ std::string to_string(Bitboard b) {
   return text;
 }
 
-}  // namespace ruby
+}

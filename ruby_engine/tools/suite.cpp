@@ -81,7 +81,7 @@ bool is_solved(const Problem& problem, Move move) {
   return (problem.best.empty() || contains(problem.best)) && !contains(problem.avoid);
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
   const std::string mode = argc > 3 ? argv[2] : "";

@@ -72,7 +72,6 @@ struct OverlayRenderer::Layer {
         previous=SelectObject(dc,bitmap);
         pixels=cv::Mat(size,CV_8UC4,bits);
     }
-    // Black, transparent pixels make OpenCV's antialiasing produce premultiplied alpha.
     void paint(const Board& b,cv::Point origin,bool labels,bool pieces) {
         GdiFlush();
         pixels.setTo(cv::Scalar::all(0));

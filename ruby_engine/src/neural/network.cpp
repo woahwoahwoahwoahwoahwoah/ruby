@@ -8,7 +8,6 @@
 
 namespace ruby {
 
-// Defined in a source file the build generates from the configured network.
 extern const unsigned char EmbeddedNetwork[];
 extern const std::size_t EmbeddedNetworkSize;
 
@@ -64,7 +63,7 @@ class Writer {
   std::vector<unsigned char> bytes_;
 };
 
-}  // namespace
+}
 
 Network::Network(const Shape& shape)
     : shape_(shape),
@@ -159,4 +158,4 @@ bool Network::save(const std::string& path) const {
   return bool(file.flush());
 }
 
-}  // namespace ruby
+}

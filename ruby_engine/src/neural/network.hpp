@@ -35,9 +35,6 @@ class AlignedArray {
   std::size_t size_ = 0;
 };
 
-// Weights of a small efficiently updatable network. Piece placement seen from each side feeds a
-// shared hidden layer; both halves, side to move first, feed one output per piece-count bucket.
-// Boards are mirrored so that the king of the viewing side stands on files a to d.
 class Network {
  public:
   static constexpr int InputsPerBucket = 768;
@@ -50,20 +47,15 @@ class Network {
   struct Shape {
     int hidden = 128;
     int kingBuckets = 1;
-    // Centipawns per unit of network output.
     int scale = 160;
-    // The output is added to the handcrafted evaluation instead of replacing it.
     bool correction = false;
-    // Bucket of a king on files a to d, indexed by rank * 4 + file.
     std::array<std::uint8_t, 32> bucketMap{};
     std::string description;
   };
 
   explicit Network(const Shape& shape);
 
-  // The copy built into the executable, or null when the build has none.
   static std::shared_ptr<const Network> embedded();
-  // Both return null and describe the problem when the data is not a valid network.
   static std::shared_ptr<const Network> load(const std::string& path, std::string& error);
   static std::shared_ptr<const Network> parse(std::span<const unsigned char> bytes, std::string& error);
   bool save(const std::string& path) const;
@@ -72,7 +64,6 @@ class Network {
   int hidden() const { return shape_.hidden; }
   int orientations() const { return 2 * shape_.kingBuckets; }
 
-  // An orientation combines the king bucket with the horizontal mirroring.
   int orientation(Color view, Square king) const {
     const Square relative = relative_square(view, king);
     const bool mirrored = file_of(relative) > FileD;
@@ -105,4 +96,4 @@ class Network {
   std::array<std::int32_t, OutputBuckets> outputBias_{};
 };
 
-}  // namespace ruby
+}

@@ -2,15 +2,12 @@
 
 #include "engine/evaluation.hpp"
 
-// Written by ruby_tune.
-
 namespace ruby {
 
 namespace weights_detail {
 
 constexpr Score S(int mg, int eg) { return Score(mg, eg); }
 
-// clang-format off
 inline constexpr ScoreWeights Scores = {
     .material = {S(0, 0), S(43, 122), S(290, 387), S(294, 397), S(371, 679), S(1029, 1214),
         S(0, 0)},
@@ -204,12 +201,11 @@ inline constexpr InitiativeWeights Initiatives = {
     .pureEndgame = {56},
     .constant = {3},
 };
-// clang-format on
 
-}  // namespace weights_detail
+}
 
 inline constexpr const ScoreWeights& DefaultScoreWeights = weights_detail::Scores;
 inline constexpr const DangerWeights& DefaultDangerWeights = weights_detail::Dangers;
 inline constexpr const InitiativeWeights& DefaultInitiativeWeights = weights_detail::Initiatives;
 
-}  // namespace ruby
+}

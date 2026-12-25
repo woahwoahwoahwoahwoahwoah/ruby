@@ -4,7 +4,6 @@
 #include <array>
 #include <optional>
 
-// The rules of chess and its notations. Squares are counted in FEN order: a8 is 0, h8 is 7, h1 is 63.
 namespace chess {
 
 using Squares = std::array<char, 64>;
@@ -35,11 +34,9 @@ struct Position {
 
     static Position initial();
     static std::optional<Position> fromFen(const QString& fen);
-    // Kings and rooks still at home are taken to be free to castle, since a picture cannot say.
     static Position fromSquares(const Squares& squares, bool whiteToMove);
 
     QString fen() const;
-    // Why this cannot occur in a game. Empty when it can.
     QString fault() const;
     bool attacked(int square, bool byWhite) const;
     bool inCheck(bool white) const;
@@ -50,7 +47,6 @@ struct Position {
 
 QString squareName(int square);
 QString placement(const Squares& squares);
-// Between the order a board is displayed in and FEN order. The same call converts either way.
 Squares oriented(const Squares& squares, bool whiteBelow);
 
 }

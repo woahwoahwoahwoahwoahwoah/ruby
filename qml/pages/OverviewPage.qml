@@ -93,7 +93,8 @@ Item {
             Layout.fillWidth: true
             visible: Preferences.advisor
             label: qsTr("Recommended move")
-            value: best ? best.san + "   " + best.score : "–"
+            value: best ? best.san + "   " + best.score
+                 : Advisor.state === Advisor.Waiting ? qsTr("in %1 s").arg(Math.ceil(Advisor.remaining)) : "–"
         }
 
         RowLayout {

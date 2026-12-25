@@ -15,11 +15,11 @@ namespace maia {
 
 namespace {
 
-constexpr std::int64_t Positions = 8;  // How many positions of a game the network sees.
+constexpr std::int64_t Positions = 8;
 constexpr std::int64_t PieceKinds = 12;
 constexpr std::int64_t RatingWidth = 128;
 constexpr std::int64_t InputWidth = Positions * PieceKinds + 2 * RatingWidth;
-constexpr std::int64_t Batch = 8;  // Positions calculated at once, which is what graphics cards need.
+constexpr std::int64_t Batch = 8;
 constexpr float HighestRating = 5000;
 constexpr std::string_view Promotions = "qrbn";
 
@@ -78,7 +78,6 @@ void Builder::add_output(const std::string& value, const char* name, std::int64_
   outputs_.emplace_back(name, Ort::TypeInfo::CreateTensorInfo(info.GetConst()).GetConst());
 }
 
-// The runtime reads the weights where they are. It wants its own copy only of very small ones.
 std::string Builder::weight(const std::string& name) {
   constexpr std::size_t SmallestShared = 32;
   const Tensor& tensor = checkpoint_[name];
@@ -115,7 +114,6 @@ std::string Builder::scale(const std::string& x, double factor) {
   return add("Mul", {x, constant<float>({float(factor)}, {})});
 }
 
-// PyTorch keeps the weights of a linear layer with one row per output, hence the transposition.
 std::string Builder::linear(const std::string& x, const std::string& name) {
   std::vector<std::string> inputs{x, weight(name + ".weight")};
   if (checkpoint_.has(name + ".bias")) inputs.push_back(weight(name + ".bias"));
@@ -142,7 +140,6 @@ std::string Builder::mean_of_squares(const std::string& x) {
   return add("ReduceMean", {reshape(x, {-1, 64, width_}), constant<std::int64_t>({1}, {1})}, std::move(attributes));
 }
 
-// The geometric attention bias: how much each square should look at each other one in this position.
 std::string Builder::attention_bias(const std::string& x, const std::string& layer, std::int64_t heads) {
   std::string y;
   if (checkpoint_.has(layer + "sm1.weight")) {
@@ -178,13 +175,11 @@ std::string Builder::attention(const std::string& x, const std::string& layer) {
 }
 
 Ort::Model Builder::build() {
-  // The published files still use the bias module's former name.
   biasWeights_ = weight(checkpoint_.has("gab_shared_weight") ? "gab_shared_weight" : "smolgen_shared_weight");
   biasWidth_ = checkpoint_[biasWeights_].shape.back();
   width_ = checkpoint_["token_projection.weight"].shape.front();
   const std::int64_t headWidth = checkpoint_["proj_sq_from.weight"].shape.front();
 
-  // One row per square throughout; only the parts that look at a whole board take the rows together.
   std::string x = linear(reshape("input", {-1, InputWidth}), "token_projection");
   for (int i = 0;; ++i) {
     const std::string layer = "transformer.layers." + std::to_string(i) + ".";
@@ -215,13 +210,12 @@ Ort::Model Builder::build() {
   graph_.SetInputs(inputs);
   graph_.SetOutputs(outputs_);
 
-  // The other two sets hold operations of the runtime itself, which its optimizer puts in.
   Ort::Model model({{"", 20}, {"com.microsoft", 1}, {"com.microsoft.dml", 1}});
   model.AddGraph(graph_);
   return model;
 }
 
-}  // namespace
+}
 
 std::optional<int> Network::graphics_card(bool shared) {
   constexpr std::size_t OwnMemory = std::size_t(1) << 30;
@@ -254,8 +248,6 @@ Network::Network(const std::filesystem::path& file, int threads, std::optional<i
   session_ = Ort::Session(environment_, model, options);
 }
 
-// Every position is shown from the side to move: its own pieces first and its first rank at the bottom.
-// When the game is shorter than what the network sees, the earliest position is repeated.
 void Network::encode(const Question& question, std::span<float> input) const {
   const auto row = [&](int square) { return input.subspan(std::size_t(square * InputWidth), InputWidth); };
   const std::int64_t known = std::int64_t(question.line.size());
@@ -331,4 +323,4 @@ void Network::run(std::span<const Question> questions, std::vector<Judgement>& j
   }
 }
 
-}  // namespace maia
+}

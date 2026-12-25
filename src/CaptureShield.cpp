@@ -3,7 +3,6 @@
 #include <QPlatformSurfaceEvent>
 #include <qt_windows.h>
 
-// Before this version Windows would put a black box into captures instead of leaving the window out.
 bool CaptureShield::supported()
 {
     return QOperatingSystemVersion::current() >= QOperatingSystemVersion(QOperatingSystemVersion::Windows, 10, 0, 19041);
@@ -31,7 +30,6 @@ void CaptureShield::setActive(bool active)
     emit activeChanged();
 }
 
-// The setting belongs to the native window, which exists before it is first shown.
 bool CaptureShield::eventFilter(QObject* object, QEvent* event)
 {
     if (event->type() == QEvent::PlatformSurface

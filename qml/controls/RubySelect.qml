@@ -5,7 +5,7 @@ import QtQuick.Shapes
 ComboBox {
     id: root
 
-    implicitWidth: 220
+    implicitWidth: parent?.controlWidth ?? 220
     implicitHeight: Theme.controlHeight
     textRole: "text"
     valueRole: "value"

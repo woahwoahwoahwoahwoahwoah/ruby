@@ -10,7 +10,6 @@ int saddle(int a,int b,int c,int d) {
     return std::abs(a+c-b-d)-2*(std::abs(a-c)+std::abs(b-d));
 }
 
-// At grid crossings, opposite sectors on a small ring have the same color.
 std::vector<Point> crossings(const cv::Mat& gray) {
     cv::Mat blurred;
     cv::blur(gray,blurred,{3,3});
@@ -107,8 +106,6 @@ struct Matches {
     }
 };
 
-// Neighboring crossings of a chessboard have opposite light and dark corners. Text and interface
-// lattices do not, so this rejects them before any fitting.
 bool alternates(const cv::Mat& frame,const Matches& m,Point u,Point v,float reach) {
     u*=float(reach/cv::norm(u));
     v*=float(reach/cv::norm(v));
@@ -157,7 +154,6 @@ bool valid(const Geometry& b, cv::Size size) {
 }
 }
 
-// Sample close to each square's corners to avoid the piece in its center.
 float ChessboardDetector::verify(const cv::Mat& frame,const Geometry& board) const {
     cv::Vec3f colors[64]{};
     std::vector<float> samples[2][3];
@@ -220,7 +216,6 @@ std::vector<Geometry> ChessboardDetector::find(const cv::Mat& frame) const {
     auto found=search(frame,crossings(gray),scale);
     if(std::any_of(found.begin(),found.end(),[](auto& b){return b.score>=.8f;})) return found;
 
-    // Hatched print diagrams only show clean crossings once their texture is averaged out.
     cv::Mat smooth,averaged;
     cv::GaussianBlur(gray,smooth,{9,9},2.2);
     auto pts=crossings(smooth);
@@ -283,7 +278,6 @@ std::vector<Geometry> ChessboardDetector::search(const cv::Mat& frame,std::vecto
                 m.collect(h,pts,6,.10f);
                 if(m.grid.size()<16) continue;
 
-                // Choose a 7x7 interior lattice. Missing crossings may be hidden by UI.
                 int votes[7][7]={},maxVotes=0;
                 for(auto g:m.grid)
                     for(int y=std::max(0,-int(g.y));y<=std::min(6,6-int(g.y));++y)
@@ -314,7 +308,6 @@ std::vector<Geometry> ChessboardDetector::search(const cv::Mat& frame,std::vecto
             }
             if(quality>.78f) break;
         }
-        // Boards on a display are upright; a tilted grid needs stronger evidence.
         if(quality>(upright(best)?.70f:.80f) && !std::any_of(found.begin(),found.end(),
             [&](auto& b){return inside(b,best.at(4,4));})) found.push_back(best);
     }

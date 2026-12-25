@@ -8,7 +8,6 @@
 #include "WindowChrome.h"
 
 namespace {
-// Two Rubys would read each other's overlay, so a second one only opens the window of the first.
 bool alreadyRunning(QCoreApplication* app)
 {
     const QString name = "Local\\Running " + QCoreApplication::applicationName();

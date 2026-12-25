@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <sstream>
 #include <thread>
 
@@ -32,7 +33,6 @@ std::string run_session(const std::string& commands) {
   return out.str();
 }
 
-// Lets a test look at the output while a search is still running.
 class LiveSession {
  public:
   LiveSession() : session_(in_, out_) {}
@@ -98,7 +98,7 @@ struct TemporaryBook {
   const char* path = "test_book.bin";
 };
 
-}  // namespace
+}
 
 TEST(uci_session_follows_the_protocol) {
   const std::string output = run_session(
@@ -107,13 +107,13 @@ TEST(uci_session_follows_the_protocol) {
   for (const char* option : {"Hash type spin", "Threads type spin", "Ponder type check", "OwnBook type check",
                              "SyzygyPath type string", "Use NNUE type check", "EvalFile type string",
                              "Move Overhead type spin", "MultiPV type spin", "UCI_LimitStrength type check",
-                             "UCI_Elo type spin", "Playing Style type combo", "Tactical Vision type spin"})
+                             "UCI_Elo type spin", "Playing Style type combo", "King Attack type spin",
+                             "Humanization type combo", "Mistake Frequency type spin", "Tactical Vision type spin"})
     CHECK_IN(contains(output, "option name " + std::string(option)), option);
   CHECK_EQ(count(output, "uciok"), 1);
   CHECK_EQ(count(output, "readyok"), 2);
   CHECK_EQ(count(output, "bestmove "), 1);
 
-  // Everything between uciok and the end must be a known kind of line.
   std::istringstream lines(output.substr(output.find("uciok")));
   for (std::string line; std::getline(lines, line);)
     CHECK_IN(line == "uciok" || line == "readyok" || line.starts_with("info ") || line.starts_with("bestmove "),
@@ -229,6 +229,48 @@ TEST(engine_decides_moves_for_a_host) {
   CHECK(!decision.move && decision.score == mated_in(0));
   request = {.fen = "8/8/8/8/8/8/8/8 w - - 0 1"};
   CHECK(!engine.decide(request, &error).move);
+}
+
+TEST(engine_plays_differently_with_every_trait_and_habit) {
+  using Options = std::vector<std::pair<std::string, std::string>>;
+  std::vector<std::string> fens;
+  std::mt19937 random(3);
+  test::visit_random_positions(6, 60, [&](const Position& pos) {
+    if (random() % 8 == 0 && LegalMoves(pos).size() > 3) fens.push_back(to_fen(pos));
+  });
+  const auto play = [&](const Options& options) {
+    Engine engine;
+    std::string message;
+    CHECK(engine.set_option("Hash", "2", message));
+    CHECK(engine.set_option("Personality Seed", "11", message));
+    for (const auto& [name, value] : options) CHECK_IN(engine.set_option(name, value, message), name + ": " + message);
+    std::vector<std::string> answers;
+    for (const std::string& fen : fens) {
+      engine.new_game();
+      MoveRequest request{.fen = fen};
+      request.limits.nodes = 1500;
+      const MoveDecision decision = engine.decide(request);
+      answers.push_back(to_uci(decision.move) + " " + std::to_string(decision.nodes));
+    }
+    return answers;
+  };
+  const auto plain = play({});
+  CHECK(play({}) == plain);
+  for (const Trait& trait : Traits) CHECK_IN(play({{std::string(trait.name), "60"}}) != plain, trait.name);
+  for (std::size_t style = 1; style < StyleNames.size(); ++style)
+    CHECK_IN(play({{"Playing Style", std::string(StyleNames[style])}}) != plain, StyleNames[style]);
+
+  const Options person{{"UCI_LimitStrength", "true"}, {"UCI_Elo", "1500"}, {"Humanization", "Strong"}};
+  const auto usual = play(person);
+  CHECK(play(person) == usual);
+  for (const Habit& habit : Habits) {
+    const auto by = [&](int change) {
+      Options other = person;
+      other.emplace_back(habit.name, std::to_string(change));
+      return play(other);
+    };
+    CHECK_IN(by(-habit.most / 2) != usual || by(habit.most / 2) != usual, habit.name);
+  }
 }
 
 TEST(book_keys_match_the_published_ones) {

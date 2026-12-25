@@ -21,7 +21,6 @@ struct RowList {
 
 constexpr int Block = Network::HiddenStep;
 
-// out = in - removed + added, one cache-friendly block of the hidden layer at a time.
 void apply_rows(Row in, std::int16_t* out, const RowList& removed, const RowList& added, int hidden) {
   for (int base = 0; base < hidden; base += Block) {
 #ifdef __AVX2__
@@ -50,8 +49,6 @@ void apply_rows(Row in, std::int16_t* out, const RowList& removed, const RowList
   }
 }
 
-// Sum of clamp(x)^2 * weight. The product with one clamped factor fits 16 bits because output
-// weights are limited to +-127.
 std::int32_t activate(Row own, Row other, Row weights, int hidden) {
 #ifdef __AVX2__
   const __m256i zero = _mm256_setzero_si256();
@@ -84,7 +81,7 @@ std::int32_t activate(Row own, Row other, Row weights, int hidden) {
 #endif
 }
 
-}  // namespace
+}
 
 void NetworkEvaluator::set_network(std::shared_ptr<const Network> network) {
   if (network == network_) return;
@@ -166,4 +163,4 @@ Value NetworkEvaluator::evaluate(const Position& pos, int ply) {
   return Value(total * network_->shape().scale / (Network::InputQuant * Network::OutputQuant));
 }
 
-}  // namespace ruby
+}

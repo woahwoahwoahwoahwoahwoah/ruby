@@ -107,7 +107,7 @@ extern Bitboard Line[SquareNb][SquareNb];
 extern std::uint8_t Distance[SquareNb][SquareNb];
 extern SliderEntry BishopEntries[SquareNb];
 extern SliderEntry RookEntries[SquareNb];
-}  // namespace tables
+}
 
 inline Bitboard pawn_attacks(Color c, Square s) { return tables::PawnAttacks[c][s]; }
 inline Bitboard knight_attacks(Square s) { return tables::EmptyAttacks[Knight][s]; }
@@ -145,4 +145,4 @@ inline int distance(Square a, Square b) { return tables::Distance[a][b]; }
 
 std::string to_string(Bitboard b);
 
-}  // namespace ruby
+}

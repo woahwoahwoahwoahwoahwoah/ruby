@@ -136,9 +136,6 @@ int generate_games(const std::string& path, std::uint64_t target, int threads, s
   return 0;
 }
 
-// Labels far more positions than full games could: recorded games are left with a random move and
-// continued for a few plies, scored by tiny searches and without a game result. Recording waits
-// until the consequences of the random move are settled; before that, scores favour the side to move.
 int generate_variations(const std::string& source, const std::string& path, std::uint64_t target, int threads,
                         std::uint64_t softNodes, std::uint64_t seed, const NetworkPointer& network) {
   const std::uint64_t available = record_count(source);
@@ -201,7 +198,6 @@ int generate_variations(const std::string& source, const std::string& path, std:
   return 0;
 }
 
-// Builds balanced, varied openings by sampling among moves the engine considers close to best.
 int generate_openings(const std::string& path, std::size_t target, int threads, std::uint64_t seed,
                       const NetworkPointer& network) {
   std::FILE* file = std::fopen(path.c_str(), "wb");
@@ -264,7 +260,7 @@ int generate_openings(const std::string& path, std::size_t target, int threads, 
   return 0;
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
   std::vector<std::string> arguments(argv + 1, argv + argc);

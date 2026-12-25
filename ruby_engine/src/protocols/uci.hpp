@@ -13,9 +13,7 @@ class UciSession {
  public:
   UciSession(std::istream& in, std::ostream& out, std::filesystem::path home = {});
 
-  // Reads commands until quit or end of input.
   void run();
-  // Returns false once the session should end.
   bool execute(const std::string& line);
 
  private:
@@ -35,4 +33,4 @@ class UciSession {
 
 std::string format_score(Value score);
 
-}  // namespace ruby
+}

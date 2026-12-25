@@ -34,7 +34,7 @@ struct BoardReading {
     std::array<char, 64> labels{};
     std::array<float, 64> confidence{};
     std::array<QRgb, 64> ground{};
-    std::array<QPolygon, 64> outlines; // 48 steps to a square
+    std::array<QPolygon, 64> outlines;
     std::optional<bool> whiteBelow;
 };
 
@@ -45,7 +45,6 @@ struct Timing {
     double readMs = 0;
 };
 
-// Owns the engine and hands its results to the UI thread. The engine runs on threads of its own.
 class Detector : public QObject {
     Q_OBJECT
 public:

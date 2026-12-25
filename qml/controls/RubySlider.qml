@@ -5,7 +5,9 @@ import QtQuick.Shapes
 Slider {
     id: root
 
-    implicitWidth: 220
+    property real origin: from
+
+    implicitWidth: parent?.controlWidth ?? 220
     implicitHeight: 24
     padding: 0
     snapMode: Slider.SnapAlways
@@ -19,10 +21,22 @@ Slider {
             color: Theme.edge
         }
         Rectangle {
+            readonly property real start: root.origin > root.from
+                ? root.handle.width / 2 + (root.origin - root.from) / (root.to - root.from) * (root.width - root.handle.width) : 0
+            readonly property real end: root.handle.x + root.handle.width / 2
+            x: Math.min(start, end)
             y: (root.height - height) / 2
-            width: root.handle.x + root.handle.width / 2
+            width: Math.abs(end - start)
             height: 2
             color: Theme.ruby
+            Rectangle {
+                visible: root.origin > root.from
+                x: parent.start - parent.x - 1
+                y: -3
+                width: 2
+                height: 8
+                color: Theme.edge
+            }
         }
     }
 

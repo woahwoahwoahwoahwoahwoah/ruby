@@ -2,10 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <map>
 #include <new>
 #include <optional>
+#include <random>
 #include <thread>
 
 #include "chess/movegen.hpp"
@@ -27,6 +27,8 @@ struct RootMove {
   Value previousScore = -ValueInfinite;
   Value averageScore = -ValueInfinite;
   Value reported = -ValueInfinite;
+  Value most = ValueInfinite;
+  Value charm = 0;
   Bound bound = Bound::Exact;
   int depth = 0;
   int selDepth = 0;
@@ -87,12 +89,10 @@ const ReductionTable Reductions;
 int history_bonus(int depth) { return std::min(150 * depth - 90, 1600); }
 int history_malus(int depth) { return std::min(620 * depth - 200, 2200); }
 
-// Mate and tablebase scores are stored relative to the node instead of the root.
 Value to_table(Value value, int ply) {
   return is_win(value) ? value + ply : is_loss(value) ? value - ply : value;
 }
 
-// Scores the fifty-move counter could spoil are demoted to the edge of the winning range.
 Value from_table(Value value, int ply, int rule50) {
   if (value == ValueNone) return ValueNone;
   if (is_win(value)) {
@@ -108,23 +108,20 @@ Value from_table(Value value, int ply, int rule50) {
   return value;
 }
 
-// Late in the fifty-move count, equal positions stop sharing table entries.
 Key table_key(const Position& pos) {
   const int rule50 = pos.rule50();
   return rule50 < 14 ? pos.key() : pos.key() ^ (Key((rule50 - 6) / 8) * 0x9E3779B97F4A7C15ULL);
 }
 
-// The network judges alone or corrects the handcrafted evaluation. Either way exactly known endings
-// and dead draws keep their rules.
 Value evaluate_neural(const Position& pos, NetworkEvaluator& evaluator, PawnTable& pawns, int ply,
-                      Taste taste = {}) {
+                      const Taste& taste = {}) {
   const bool fewPieces = popcount(pos.occupied()) <= 8;
   if (fewPieces)
     if (const auto known = endgame::evaluate(pos)) return *known;
   Value base = 0;
   if (evaluator.network()->shape().correction)
     base = evaluate_handcrafted(pos, pawns, taste);
-  else if (taste.style != Style::Balanced)
+  else if (taste.any)
     base = evaluate_handcrafted(pos, pawns, taste) - evaluate_handcrafted(pos, pawns);
   Value judgement = evaluator.evaluate(pos, ply);
   if (fewPieces) {
@@ -135,7 +132,7 @@ Value evaluate_neural(const Position& pos, NetworkEvaluator& evaluator, PawnTabl
   return base + judgement;
 }
 
-}  // namespace
+}
 
 class Worker {
  public:
@@ -148,6 +145,7 @@ class Worker {
   void start(const Position& pos, const std::vector<RootMove>& roots);
   void iterate();
   void report() const;
+  const RootMove& settle(std::size_t chosen);
 
   std::uint64_t nodes() const { return nodes_.load(std::memory_order_relaxed); }
   std::uint64_t tb_hits() const { return tbHits_.load(std::memory_order_relaxed); }
@@ -155,7 +153,6 @@ class Worker {
   const std::vector<RootMove>& roots() const { return roots_; }
   int completed_depth() const { return completedDepth_; }
   bool finished() const { return finished_.load(std::memory_order_acquire); }
-  // Time in which other programs kept this thread from running.
   std::int64_t stalled_ms() const {
     return std::chrono::duration_cast<std::chrono::milliseconds>(stalled_).count();
   }
@@ -170,20 +167,17 @@ class Worker {
   template <bool Pv>
   Value quiesce(Frame* ss, Value alpha, Value beta);
 
-  // The first iteration takes well under a millisecond and always finishes, so that even an
-  // immediate stop leaves a considered move.
   bool stopped() const { return owner_.stop_.load(std::memory_order_relaxed) && hasMove_; }
   std::optional<int> probe_tables(int depth);
   void poll_limits();
   void count_node() { nodes_.store(nodes() + 1, std::memory_order_relaxed); }
   Value draw_value() const {
-    const Value cost = pos_.side_to_move() == taste_.side ? drawCost_ : -drawCost_;
+    const Value cost = pos_.side_to_move() == owner_.taste_.side ? owner_.drawCost_ : -owner_.drawCost_;
     return ValueDraw - 1 + Value(nodes() & 2) - cost;
   }
 
-  // The table is shared by searches with different settings, whose results must not be mixed up.
   Key key_at(const Frame* ss) const {
-    const Key key = table_key(pos_) ^ settingsKey_;
+    const Key key = table_key(pos_) ^ owner_.tasteKey_;
     if (vision_ > MaxPly) return key;
     const int seen = std::max(vision_ - ss->ply, 0);
     const int recapture = seen || !(ss - 1)->noisy ? 0 : 1 + (ss - 1)->move.to();
@@ -248,10 +242,7 @@ class Worker {
   int nullMinPly_ = 0;
   bool hasMove_ = false;
   Value rootEval_ = ValueNone;
-  Taste taste_;
-  Value drawCost_ = 0;
   int vision_ = 0;
-  Key settingsKey_ = 0;
 };
 
 void Worker::start(const Position& pos, const std::vector<RootMove>& roots) {
@@ -271,19 +262,9 @@ void Worker::start(const Position& pos, const std::vector<RootMove>& roots) {
   hasMove_ = false;
   nullMinPly_ = 0;
   selDepth_ = 0;
-
-  constexpr Value AggressiveDrawCost = 25;
-  const SearchSettings& settings = owner_.settings;
-  taste_ = {settings.style, pos.side_to_move()};
-  drawCost_ = settings.style == Style::Aggressive ? AggressiveDrawCost : 0;
-  vision_ = settings.tacticalVision ? 2 * settings.tacticalVision : MaxPly + 1;
-  settingsKey_ = settings.style == Style::Balanced
-                     ? 0
-                     : Key(1 + 2 * int(settings.style) + taste_.side) * 0xA0761D6478BD642FULL;
+  vision_ = owner_.settings.tacticalVision ? 2 * owner_.settings.tacticalVision : MaxPly + 1;
 }
 
-// Whether a move lies beyond the engine's tactical vision. Combinations are made of captures, checks and
-// sacrifices; exchanges are only seen through to their end.
 bool Worker::overlooks(const Frame* ss, Move m) const {
   if (ss->ply < vision_ || ss->inCheck) return false;
   if (pos_.is_capture(m)) return !(ss - 1)->noisy || m.to() != (ss - 1)->move.to();
@@ -294,8 +275,6 @@ void Worker::poll_limits() {
   if (--pollCountdown_ > 0) return;
   const SearchLimits& limits = owner_.limits_;
 
-  // On an overloaded machine the search stands still for long stretches, so the number of nodes
-  // between two looks at the clock follows the speed actually reached.
   const Clock::time_point now = Clock::now();
   const auto gap = now - lastPoll_;
   lastPoll_ = now;
@@ -319,7 +298,6 @@ void Worker::poll_limits() {
   if (owner_.clock_.active() && owner_.clock_.elapsed() >= owner_.clock_.maximum()) owner_.stop();
 }
 
-// Result for the side to move, from -2 to 2, where +-1 only counts with the fifty-move rule.
 std::optional<int> Worker::probe_tables(int depth) {
   const int pieces = popcount(pos_.occupied());
   if (pieces > owner_.probePieces_ || pos_.rule50() != 0 || pos_.castling() ||
@@ -343,10 +321,8 @@ void Worker::make(Frame* ss, Move m, bool givesCheck) {
 }
 
 Value Worker::evaluate(int ply) {
-  const Value value = evaluator_.network() ? evaluate_neural(pos_, evaluator_, pawnTable_, ply, taste_)
-                                           : evaluate_handcrafted(pos_, pawnTable_, taste_);
-  // Fading an advantage as the fifty-move counter grows encourages progress, but in a known win it
-  // would drown the much finer guidance towards the mate.
+  const Value value = evaluator_.network() ? evaluate_neural(pos_, evaluator_, pawnTable_, ply, owner_.taste_)
+                                           : evaluate_handcrafted(pos_, pawnTable_, owner_.taste_);
   const Value faded = std::abs(value) >= endgame::KnownWin ? value : value - value * pos_.rule50() / 220;
   return std::clamp(faded, -ValueTbWinInMaxPly + 1, ValueTbWinInMaxPly - 1);
 }
@@ -627,9 +603,18 @@ Value Worker::search(Frame* ss, Value alpha, Value beta, int depth, bool cutNode
       overlooked = true;
       continue;
     }
-    if (Root && std::none_of(roots_.begin() + pvIndex_, roots_.begin() + pvGroupEnd_,
-                             [m](const RootMove& root) { return root.pv[0] == m; }))
-      continue;
+    Value charm = 0;
+    [[maybe_unused]] RootMove* root = nullptr;
+    if constexpr (Root) {
+      const auto end = roots_.begin() + pvGroupEnd_;
+      const auto found = std::find_if(roots_.begin() + pvIndex_, end,
+                                      [m](const RootMove& entry) { return entry.pv[0] == m; });
+      if (found == end) continue;
+      root = &*found;
+      charm = root->charm;
+    }
+    const auto charmed = [charm](Value value) { return is_decisive(value) ? value : value + charm; };
+    const auto uncharmed = [charm](Value bound) { return is_decisive(bound) ? bound : bound - charm; };
 
     ss->moveCount = ++moveCount;
     if (Root && index_ == 0 && owner_.onCurrentMove && owner_.clock_.elapsed() > 3000)
@@ -732,12 +717,13 @@ Value Worker::search(Frame* ss, Value alpha, Value beta, int depth, bool cutNode
     if (depth >= 2 && moveCount > 1) {
       const int reducedDepth =
           std::max(1, std::min(newDepth - r / 1024, newDepth + (Pv || cutNode)));
-      value = -search<Node::NonPv>(ss + 1, -(alpha + 1), -alpha, reducedDepth, true);
+      const Value bound = uncharmed(alpha);
+      value = charmed(-search<Node::NonPv>(ss + 1, -(bound + 1), -bound, reducedDepth, true));
       if (value > alpha && reducedDepth < newDepth) {
         newDepth += value > bestValue + 35 + 2 * newDepth;
         newDepth -= value < bestValue + 8;
         if (newDepth > reducedDepth)
-          value = -search<Node::NonPv>(ss + 1, -(alpha + 1), -alpha, newDepth, !cutNode);
+          value = charmed(-search<Node::NonPv>(ss + 1, -(bound + 1), -bound, newDepth, !cutNode));
         const int bonus = value <= alpha  ? -history_malus(newDepth)
                           : value >= beta ? history_bonus(newDepth)
                                           : 0;
@@ -745,39 +731,38 @@ Value Worker::search(Frame* ss, Value alpha, Value beta, int depth, bool cutNode
       }
     } else if (!Pv || moveCount > 1) {
       if (!ttMove) r += 1100;
-      value = -search<Node::NonPv>(ss + 1, -(alpha + 1), -alpha, newDepth - (r > 3600), !cutNode);
+      const Value bound = uncharmed(alpha);
+      value = charmed(-search<Node::NonPv>(ss + 1, -(bound + 1), -bound, newDepth - (r > 3600), !cutNode));
     }
 
     if (Pv && (moveCount == 1 || value > alpha)) {
       pvLength_[ss->ply + 1] = 0;
-      value = -search<Node::Pv>(ss + 1, -beta, -alpha, newDepth, false);
+      value = charmed(-search<Node::Pv>(ss + 1, -uncharmed(beta), -uncharmed(alpha), newDepth, false));
     }
     unmake(m);
     if (stopped()) return ValueDraw;
 
     if constexpr (Root) {
-      RootMove& root = *std::find_if(roots_.begin(), roots_.end(),
-                                     [m](const RootMove& entry) { return entry.pv[0] == m; });
-      root.nodes += nodes() - nodesBefore;
-      root.averageScore =
-          root.averageScore == -ValueInfinite ? value : (value + root.averageScore) / 2;
+      root->nodes += nodes() - nodesBefore;
+      root->most = value;
+      root->averageScore =
+          root->averageScore == -ValueInfinite ? value : (value + root->averageScore) / 2;
       if (moveCount == 1 || value > alpha) {
-        root.score = root.reported = value;
-        root.depth = rootDepth_;
-        root.selDepth = selDepth_;
-        root.bound = value >= beta ? Bound::Lower : value <= alpha ? Bound::Upper : Bound::Exact;
-        if (root.bound != Bound::Exact) root.reported = value >= beta ? beta : alpha;
-        // The line of a bound is cut short. An older one that begins the same way tells more.
+        root->score = root->reported = value;
+        root->depth = rootDepth_;
+        root->selDepth = selDepth_;
+        root->bound = value >= beta ? Bound::Lower : value <= alpha ? Bound::Upper : Bound::Exact;
+        if (root->bound != Bound::Exact) root->reported = value >= beta ? beta : alpha;
         const Move* const line = pv_[1];
         const std::size_t length = std::size_t(pvLength_[1]);
-        if (root.bound == Bound::Exact || length >= root.pv.size() ||
-            !std::equal(line, line + length, root.pv.begin() + 1)) {
-          root.pv.resize(1);
-          root.pv.insert(root.pv.end(), line, line + length);
+        if (root->bound == Bound::Exact || length >= root->pv.size() ||
+            !std::equal(line, line + length, root->pv.begin() + 1)) {
+          root->pv.resize(1);
+          root->pv.insert(root->pv.end(), line, line + length);
         }
         if (moveCount > 1 && !pvIndex_) bestMoveChanges.fetch_add(1, std::memory_order_relaxed);
       } else {
-        root.score = -ValueInfinite;
+        root->score = -ValueInfinite;
       }
     }
 
@@ -971,7 +956,7 @@ void Worker::report() const {
       info.bound = Bound::Exact;
     }
     if (info.score == -ValueInfinite) info.score = ValueDraw;
-    if (!is_decisive(info.score)) info.score -= owner_.styleOffset_;
+    if (!is_decisive(info.score)) info.score -= owner_.tasteOffset_ + root.charm;
     info.nodes = owner_.total_nodes();
     info.tbHits = owner_.total_tb_hits();
     info.timeMs = owner_.clock_.elapsed();
@@ -980,6 +965,15 @@ void Worker::report() const {
     owner_.reportedNodes_ = info.nodes;
     owner_.onInfo(info);
   }
+}
+
+const RootMove& Worker::settle(std::size_t chosen) {
+  const std::size_t last = std::size_t(owner_.settings.multiPv) - 1;
+  if (chosen <= last) return roots_[chosen];
+  const auto moved = roots_.begin() + std::ptrdiff_t(chosen);
+  std::rotate(roots_.begin() + std::ptrdiff_t(last), moved, moved + 1);
+  report();
+  return roots_[last];
 }
 
 void Worker::iterate() {
@@ -1027,13 +1021,27 @@ void Worker::iterate() {
         beta = std::min(candidate.averageScore + delta, ValueInfinite);
       }
 
+      const bool spare = pvIndex_ >= owner_.settings.multiPv && std::isfinite(owner_.reach_);
+      const auto rule_out = [this](std::vector<RootMove>::iterator first) {
+        for (; first != roots_.end(); ++first) first->score = first->previousScore = -ValueInfinite;
+      };
+      if (spare) {
+        alpha = score_behind(roots_.front().score, owner_.reach_);
+        beta = roots_[std::size_t(pvIndex_ - 1)].score;
+        const auto rest = std::stable_partition(roots_.begin() + pvIndex_, roots_.begin() + pvGroupEnd_,
+                                                [alpha](const RootMove& root) { return root.most > alpha; });
+        rule_out(rest);
+        pvGroupEnd_ = int(rest - roots_.begin());
+        if (pvGroupEnd_ == pvIndex_ || beta <= alpha) break;
+      }
+
       int failedHigh = 0;
       while (true) {
         rootDelta_ = std::max(1, beta - alpha);
         const int depth = std::max(1, rootDepth_ - failedHigh - 3 * (repeats + 1) / 4);
         const Value value = search<Node::Root>(ss, alpha, beta, depth, false);
         std::stable_sort(roots_.begin() + pvIndex_, roots_.begin() + pvGroupEnd_);
-        if (stopped()) break;
+        if (stopped() || spare) break;
 
         if (main && lines == 1 && (value <= alpha || value >= beta) && clock.elapsed() > 3000)
           report();
@@ -1050,11 +1058,20 @@ void Worker::iterate() {
         }
         delta += delta / 2;
       }
+      if (spare) {
+        if (candidate.score <= alpha && !stopped()) {
+          rule_out(roots_.begin() + pvIndex_);
+          break;
+        }
+        candidate.score = candidate.reported = std::min(candidate.score, beta);
+        candidate.bound = Bound::Exact;
+      }
       std::stable_sort(roots_.begin(), roots_.begin() + pvIndex_ + 1, better_root);
-      if (main && !stopped() && (pvIndex_ + 1 == lines || clock.elapsed() > 3000)) report();
+      if (main && !stopped() && pvIndex_ + 1 < lines && clock.elapsed() > 3000) report();
     }
 
     if (stopped()) break;
+    if (main) report();
     completedDepth_ = rootDepth_;
     hasMove_ = true;
     const RootMove& best = roots_.front();
@@ -1099,6 +1116,7 @@ void Worker::iterate() {
 
 Search::Search(std::size_t hashMegabytes, int threads) : table_(hashMegabytes) {
   set_threads(threads);
+  seed(0);
 }
 
 Search::~Search() {
@@ -1146,6 +1164,13 @@ void Search::clear() {
   table_.clear(threads());
   for (auto& worker : workers_) worker->clear();
   previousScore_ = ValueNone;
+  if (!seedFixed_) seed(0);
+}
+
+void Search::seed(std::uint64_t value) {
+  seedFixed_ = value != 0;
+  std::random_device random;
+  seed_ = seedFixed_ ? value : std::uint64_t(random()) << 32 | random();
 }
 
 void Search::prepare(const SearchLimits& limits) {
@@ -1186,12 +1211,11 @@ double Search::take_best_move_changes() {
   return total;
 }
 
-// Workers vote for their move with a weight that grows with depth and score.
-const Worker& Search::best_worker() const {
-  const Worker* best = workers_.front().get();
+Worker& Search::best_worker() {
+  Worker* best = workers_.front().get();
   if (threads() == 1 || lines_ > 1 || limits_.depth || limits_.mate) return *best;
 
-  std::vector<const Worker*> voters;
+  std::vector<Worker*> voters;
   for (const auto& worker : workers_)
     if (worker->finished() && worker->completed_depth()) voters.push_back(worker.get());
   Value lowest = ValueNone;
@@ -1201,7 +1225,7 @@ const Worker& Search::best_worker() const {
     votes[worker->best_root().pv[0].raw()] +=
         std::int64_t(worker->best_root().score - lowest + 10) * worker->completed_depth();
 
-  for (const Worker* worker : voters) {
+  for (Worker* worker : voters) {
     const RootMove& challenger = worker->best_root();
     const RootMove& holder = best->best_root();
     if (is_decisive(holder.score)) {
@@ -1220,28 +1244,6 @@ const Worker& Search::best_worker() const {
   return *best;
 }
 
-// Playing below its strength, the engine takes the candidate that looks best once each has been misjudged
-// by a random amount. Far from equality the differences shrink, while a short mate stands out.
-const RootMove& Search::misjudge(const std::vector<RootMove>& roots) {
-  constexpr double Scale = 400;
-  std::normal_distribution<double> error(0, handicap_.error);
-  const RootMove* chosen = &roots.front();
-  double highest = -std::numeric_limits<double>::infinity();
-  for (std::size_t i = 0; i < std::min(roots.size(), std::size_t(handicap_.candidates)); ++i) {
-    const Value score = roots[i].score != -ValueInfinite ? roots[i].score : roots[i].previousScore;
-    if (score == -ValueInfinite) continue;
-    double looks = Scale * std::tanh(score / Scale) + error(random_);
-    if (std::abs(score) >= ValueMateInMaxPly)
-      looks += (score > 0 ? Scale : -Scale) / ((ValueMate - std::abs(score) + 1) / 2);
-    if (looks <= highest) continue;
-    highest = looks;
-    chosen = &roots[i];
-  }
-  return *chosen;
-}
-
-// Orders root moves by what the tables say about them. Distances let the moves of the best rank be
-// searched without further probing, since any of them preserves the result.
 void Search::rank_roots(const Position& pos, std::vector<RootMove>& roots) {
   probePieces_ = std::min(settings.tablebasePieces, tablebases_.max_pieces());
   rootInTables_ = false;
@@ -1265,14 +1267,12 @@ void Search::rank_roots(const Position& pos, std::vector<RootMove>& roots) {
 SearchResult Search::run(const Position& pos, const SearchLimits& limits) {
   if (!prepared_) prepare(limits);
   prepared_ = false;
+  const Judgement judgement(pos, settings.rating, settings.personality, settings.humanization, seed_);
+  lines_ = std::max(settings.multiPv, judgement.candidates());
+  reach_ = judgement.reach();
   limits_ = limits;
-  handicap_ = settings.rating ? handicap_for(settings.rating) : Handicap{};
-  lines_ = std::max(settings.multiPv, handicap_.candidates);
-  if (handicap_.nodes) {
-    // Lines that are only shown bring their own share of the work and leave the strength alone.
-    const std::uint64_t nodes = handicap_.nodes * std::uint64_t(lines_) / std::uint64_t(handicap_.candidates);
+  if (const std::uint64_t nodes = judgement.nodes(lines_))
     limits_.nodes = limits.nodes ? std::min(limits.nodes, nodes) : nodes;
-  }
 
   std::vector<RootMove> roots;
   for (const ScoredMove& entry : LegalMoves(pos))
@@ -1280,7 +1280,6 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits) {
                                                 entry.move) != limits.searchMoves.end())
       roots.emplace_back(entry.move);
 
-  // While pondering or analysing, the answer must wait until it is asked for.
   const auto hold_answer = [&] {
     while (!stop_.load(std::memory_order_relaxed) &&
            (pondering_.load(std::memory_order_relaxed) || limits.infinite))
@@ -1297,22 +1296,31 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits) {
     return result;
   }
   rank_roots(pos, roots);
+  std::vector<Move> moves;
+  for (const RootMove& root : roots) moves.push_back(root.pv[0]);
+  const std::vector<Value> charms = judgement.charms(moves);
+  for (std::size_t i = 0; i < roots.size(); ++i) roots[i].charm = charms[i];
 
-  // A style sees the present position in its own light as well. What is reported leaves that out and only
-  // counts what a line changes.
-  styleOffset_ = 0;
-  if (settings.style != Style::Balanced) {
+  constexpr Value HighestDrawCost = 30;
+  const Personality& personality = judgement.personality();
+  taste_ = Taste(personality, pos.side_to_move());
+  drawCost_ = std::clamp(personality.sacrifices, 0, HighestDrawCost);
+  tasteKey_ = 0;
+  tasteOffset_ = 0;
+  if (taste_.any) {
+    for (const Trait& trait : Traits)
+      tasteKey_ = (tasteKey_ + Key(personality.*trait.value - trait.least + 1)) * 0xA0761D6478BD642FULL;
+    tasteKey_ ^= Key(taste_.side);
     PawnTable pawns;
-    styleOffset_ = evaluate_handcrafted(pos, pawns, {settings.style, pos.side_to_move()}) -
-                   evaluate_handcrafted(pos, pawns);
+    tasteOffset_ = evaluate_handcrafted(pos, pawns, taste_) - evaluate_handcrafted(pos, pawns);
   }
 
-  clock_.start(limits, pos.side_to_move(), pos.game_ply(), settings.moveOverhead, settings.ponder);
+  clock_.start(limits, pos.side_to_move(), pos.game_ply(), settings.moveOverhead, settings.ponder,
+               judgement.share_of_time());
   table_.new_search();
   reportedNodes_ = 0;
   for (auto& worker : workers_) worker->start(pos, roots);
 
-  // Below full strength a move takes so little work that helpers would only blur the rating.
   const std::size_t working = settings.rating ? 1 : workers_.size();
   for (std::size_t i = 1; i < working; ++i)
     helpers_.emplace_back([worker = workers_[i].get()] { worker->iterate(); });
@@ -1321,23 +1329,31 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits) {
   hold_answer();
   stop();
 
-  // A helper the system has paused may take long to notice. The answer does not wait for its vote,
-  // nor does this thread yield, which could hand a whole time slice to another program.
   const Clock::time_point patience = Clock::now() + std::chrono::milliseconds(3);
   const auto resting = [](const std::unique_ptr<Worker>& worker) { return worker->finished(); };
   while (!std::all_of(workers_.begin(), workers_.begin() + std::ptrdiff_t(working), resting) &&
          Clock::now() < patience) {
   }
 
-  const Worker& winner = best_worker();
-  const RootMove& best = handicap_.error > 0 ? misjudge(winner.roots()) : winner.best_root();
+  Worker& winner = best_worker();
+  Value before = -ValueInfinite;
+  for (const RootMove& root : winner.roots()) before = std::max(before, root.previousScore);
+  std::vector<Candidate> found;
+  for (const RootMove& root : winner.roots()) {
+    Value score = ValueNone;
+    if (root.score != -ValueInfinite) score = root.score;
+    else if (root.previousScore != -ValueInfinite && !found.empty() && found.front().score != ValueNone)
+      score = found.front().score - (before - root.previousScore);
+    found.push_back({root.pv[0], score});
+  }
+  const RootMove& best = winner.settle(judgement.choose(found));
   SearchResult result;
   result.best = best.pv[0];
   result.pv = best.pv;
   result.score = best.score != -ValueInfinite ? best.score : best.previousScore;
   if (rootInTables_ && std::abs(result.score) <= ValueTbWin) result.score = best.tableScore;
   if (result.score == -ValueInfinite) result.score = ValueDraw;
-  if (!is_decisive(result.score)) result.score -= styleOffset_;
+  if (!is_decisive(result.score)) result.score -= tasteOffset_ + best.charm;
   result.depth = winner.completed_depth();
   result.selDepth = best.selDepth;
   result.nodes = total_nodes();
@@ -1346,7 +1362,6 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits) {
   clock_.finish(result.timeMs - workers_.front()->stalled_ms());
   previousScore_ = result.score;
 
-  // The last line an interface sees belongs to the answer.
   if (result.nodes != reportedNodes_ || &winner != workers_.front().get()) winner.report();
 
   if (best.pv.size() > 1) {
@@ -1360,4 +1375,4 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits) {
   return result;
 }
 
-}  // namespace ruby
+}

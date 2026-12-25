@@ -45,7 +45,6 @@ constexpr PerftCase PerftCases[] = {
     {"8/8/2k5/5q2/5n2/8/5K2/8 b - - 0 1", 4, 23527},
 };
 
-// Plain minimax over the cheapest capture on one square, ignoring pins.
 int reference_exchange(const Position& pos, Square target, Bitboard occupied, Color side, int victim) {
   const Bitboard attackers = pos.attackers_to(target, occupied) & occupied;
   for (int pt = Pawn; pt <= King; ++pt) {
@@ -58,7 +57,7 @@ int reference_exchange(const Position& pos, Square target, Bitboard occupied, Co
   return 0;
 }
 
-}  // namespace
+}
 
 TEST(perft_matches_published_counts) {
   for (const PerftCase& test : PerftCases) {

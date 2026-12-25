@@ -30,7 +30,7 @@ Value evaluate_fen(const char* fen) {
   return evaluate_handcrafted(test::position(fen), pawns);
 }
 
-}  // namespace
+}
 
 TEST(evaluation_treats_colours_alike) {
   PawnTable pawns;
@@ -40,19 +40,41 @@ TEST(evaluation_treats_colours_alike) {
   });
 }
 
-TEST(styles_lean_opposite_ways) {
+TEST(tastes_see_what_they_are_named_after) {
   PawnTable pawns;
-  visit_random_positions(60, 120, [&pawns](const Position& pos) {
+  visit_random_positions(30, 120, [&pawns](const Position& pos) {
     const Position swapped = with_colours_swapped(pos);
-    for (const Style style : {Style::Solid, Style::Aggressive})
-      CHECK_EQ_IN(evaluate_handcrafted(pos, pawns, {style, White}),
-                  evaluate_handcrafted(swapped, pawns, {style, Black}), to_fen(pos));
+    for (std::size_t style = 1; style < StyleNames.size(); ++style) {
+      const Personality personality = personality_of(Style(style));
+      CHECK_EQ_IN(evaluate_handcrafted(pos, pawns, Taste(personality, White)),
+                  evaluate_handcrafted(swapped, pawns, Taste(personality, Black)), to_fen(pos));
+    }
   });
-  // White attacks the king.
-  const Position attack = test::position("r1b2rk1/ppp1qppp/2n5/3pN3/3P3Q/3B4/PPP2PPP/R3R1K1 w - - 0 14");
-  const Value plain = evaluate_handcrafted(attack, pawns);
-  CHECK(evaluate_handcrafted(attack, pawns, {Style::Aggressive, White}) > plain);
-  CHECK(evaluate_handcrafted(attack, pawns, {Style::Solid, White}) < plain);
+
+  const char* attack = "r1b2rk1/ppp1qppp/2n5/3pN3/3P3Q/3B4/PPP2PPP/R3R1K1 w - - 0 14";
+  struct Case {
+    int Personality::*trait;
+    Color side;
+    const char* fen;
+  };
+  for (const auto& [trait, side, fen] : std::initializer_list<Case>{
+           {&Personality::attack, White, attack},
+           {&Personality::activity, White, attack},
+           {&Personality::safety, Black, attack},
+           {&Personality::prevention, Black, attack},
+           {&Personality::structure, White, "4k3/p1p2pp1/2p5/8/8/8/PPP2PPP/4K3 w - - 0 1"},
+           {&Personality::complexity, White, "r1bqk2r/ppp2ppp/2np1n2/2b1p3/2BPP3/2N2N2/PPP2PPP/R1BQK2R w KQkq - 0 6"},
+           {&Personality::sacrifices, White, "r1b2rk1/ppp1qppp/2n5/3pN3/3P3Q/3B4/PP3PPP/R3R1K1 w - - 0 14"},
+           {&Personality::endgames, White, "8/p4k2/5p2/3P4/1P3P2/4K3/8/8 w - - 0 40"}}) {
+    const Position pos = test::position(fen);
+    const auto seen = [&](int amount) {
+      Personality eyes;
+      eyes.*trait = amount;
+      return evaluate_handcrafted(pos, pawns, Taste(eyes, side));
+    };
+    CHECK_IN(seen(-100) < seen(0) && seen(0) < seen(100),
+             std::to_string(seen(-100)) + " " + std::to_string(seen(0)) + " " + std::to_string(seen(100)) + " " + fen);
+  }
 }
 
 TEST(evaluation_trace_rebuilds_the_score) {
@@ -111,7 +133,6 @@ TEST(elementary_mates_are_recognised) {
   CHECK(evaluate_fen("8/8/8/4k3/8/8/8/KQ6 w - - 0 1") > 800);
   CHECK(evaluate_fen("8/8/8/4k3/8/8/8/KR6 b - - 0 1") < -400);
   CHECK_EQ(evaluate_fen("8/8/8/4k3/8/8/8/KN6 w - - 0 1"), ValueDraw);
-  // With bishop and knight the king must be driven to a corner of the bishop's colour.
   CHECK(evaluate_fen("7k/8/8/8/8/3K4/3BN3/8 w - - 0 1") > evaluate_fen("k7/8/8/8/8/3K4/3BN3/8 w - - 0 1"));
 }
 

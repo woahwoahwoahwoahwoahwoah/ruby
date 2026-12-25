@@ -2,7 +2,6 @@ import QtCore
 import QtQuick
 import QtQuick.Dialogs
 
-// Saves, loads and passes on the settings of one engine.
 SettingsGroup {
     id: root
 
@@ -48,7 +47,7 @@ SettingsGroup {
             spacing: 10
             RubyField {
                 id: field
-                width: 200
+                width: parent.parent.controlWidth - 20
                 maximumLength: 60
                 placeholderText: qsTr("Name")
                 Accessible.name: qsTr("Name of the configuration")
@@ -78,10 +77,9 @@ SettingsGroup {
                     currentIndex = Math.max(0, model.findIndex(entry => entry.value.toLowerCase() === name.toLowerCase()))
                 }
 
-                width: 200
+                width: parent.parent.controlWidth - 20
                 model: root.saved.map(name => ({ text: name, value: name }))
                 Accessible.name: qsTr("Saved configurations")
-                // A new list starts at its first entry.
                 onModelChanged: show(chosen)
                 onActivated: chosen = currentValue
             }

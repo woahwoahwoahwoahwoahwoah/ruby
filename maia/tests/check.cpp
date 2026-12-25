@@ -1,7 +1,3 @@
-// Checks the chess rules against known move counts, and the network against answers that the original
-// Maia-3 program gave for the same positions, on the processor and on a graphics card if there is one.
-// Usage: maia_check <models folder> <answers file>...
-
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -54,7 +50,6 @@ void check_rules() {
     check(!maia::Board::from_fen(fen), std::string("refusal of \"") + fen + '"');
 }
 
-// Reads "position", "rating" and "moves" lines as the original program's answers were written down.
 void check_answers(maia::Network& network, const std::string& file) {
   std::ifstream in(file);
   std::vector<maia::Board> line;
@@ -100,7 +95,7 @@ void check_answers(maia::Network& network, const std::string& file) {
   check(count > 0 && worst < 1e-4, "answers in " + file);
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
   check_rules();

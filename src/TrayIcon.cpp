@@ -68,7 +68,6 @@ void TrayIcon::add()
     icon.uVersion = NOTIFYICON_VERSION_4;
     icon.hIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), L"IDI_ICON1", IMAGE_ICON, size, size, 0));
     QCoreApplication::applicationName().left(int(std::size(icon.szTip)) - 1).toWCharArray(icon.szTip);
-    // Windows can report a failure although it has added the icon, when it is busy.
     const bool shown = (Shell_NotifyIconW(NIM_ADD, &icon) || Shell_NotifyIconW(NIM_MODIFY, &icon))
                     && Shell_NotifyIconW(NIM_SETVERSION, &icon);
     DestroyIcon(icon.hIcon);
@@ -123,7 +122,6 @@ LRESULT CALLBACK TrayIcon::receive(HWND window, UINT message, WPARAM w, LPARAM l
         }
         return 0;
     }
-    // Explorer has started again or the size of icons has changed, so the icon has to be added anew.
     if (message == taskbarCreated()) {
         if (self->m_wanted)
             self->add();

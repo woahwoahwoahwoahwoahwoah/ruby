@@ -26,7 +26,6 @@ inline Position position(const std::string& fen) {
   return *std::move(parsed);
 }
 
-// Calls visit for every position of reproducible games made of random legal moves.
 template <typename Visit>
 void visit_random_positions(int games, int plies, Visit visit) {
   std::mt19937 random(20260101);
@@ -41,4 +40,4 @@ void visit_random_positions(int games, int plies, Visit visit) {
   }
 }
 
-}  // namespace ruby::test
+}

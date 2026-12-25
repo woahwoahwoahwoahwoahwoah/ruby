@@ -59,7 +59,7 @@ BenchmarkResult measure(int threads, std::size_t hashMegabytes, Configure config
   return result;
 }
 
-}  // namespace
+}
 
 std::span<const char* const> benchmark_positions() { return Positions; }
 
@@ -72,4 +72,4 @@ BenchmarkResult run_timed_benchmark(std::int64_t moveTimeMs, int threads, std::s
                  [moveTimeMs](SearchLimits& limits) { limits.moveTime = moveTimeMs; });
 }
 
-}  // namespace ruby
+}

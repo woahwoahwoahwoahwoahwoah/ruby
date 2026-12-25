@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
 
-// Opens beside Ruby's icon in the notification area and closes as soon as something else is used.
 Window {
     id: root
 

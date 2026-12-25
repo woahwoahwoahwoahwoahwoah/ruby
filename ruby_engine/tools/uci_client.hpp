@@ -12,7 +12,6 @@
 
 namespace ruby {
 
-// A child process driven line by line through its standard input and output.
 class Subprocess {
  public:
   explicit Subprocess(const std::string& command);
@@ -22,7 +21,6 @@ class Subprocess {
 
   bool started() const { return started_; }
   bool write_line(std::string line);
-  // Empty when the timeout expires or the output has ended.
   std::optional<std::string> read_line(std::chrono::milliseconds timeout);
 
  private:
@@ -45,7 +43,6 @@ class Subprocess {
 struct UciReply {
   std::string best;
   std::string ponder;
-  // Mate scores are mapped onto +-(MateScore - distance in moves).
   int score = 0;
   int depth = 0;
   std::uint64_t nodes = 0;
@@ -64,7 +61,6 @@ class UciClient {
   bool new_game();
   bool ready();
   void send(const std::string& line) { process_.write_line(line); }
-  // Waits for bestmove; empty when the engine crashes or stays silent for too long.
   std::optional<UciReply> wait_for_move(std::chrono::milliseconds timeout);
 
  private:
@@ -73,4 +69,4 @@ class UciClient {
   Subprocess process_;
 };
 
-}  // namespace ruby
+}

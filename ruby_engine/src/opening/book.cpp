@@ -16,8 +16,6 @@ constexpr int CastlingOffset = 768;
 constexpr int EnPassantOffset = 772;
 constexpr int TurnOffset = 780;
 
-// The format counts an en passant file whenever a pawn stands beside the pushed one, even if the
-// capture would be illegal.
 std::optional<File> en_passant_file(const Position& pos) {
   if (pos.ep_square() != NoSquare) return file_of(pos.ep_square());
   const State& state = pos.state();
@@ -38,7 +36,7 @@ T big_endian(const unsigned char* bytes) {
   return value;
 }
 
-}  // namespace
+}
 
 Key OpeningBook::key(const Position& pos) {
   Key key = 0;
@@ -57,7 +55,6 @@ Key OpeningBook::key(const Position& pos) {
 
 std::uint16_t OpeningBook::encode(Move m) {
   Square to = m.to();
-  // Castling is stored as the king moving onto its own rook.
   if (m.type() == MoveType::Castling) to = make_square(to > m.from() ? FileH : FileA, rank_of(to));
   const int promotion = m.type() == MoveType::Promotion ? m.promoted_to() - Pawn : 0;
   return std::uint16_t(to | m.from() << 6 | promotion << 12);
@@ -121,7 +118,6 @@ std::vector<BookMove> OpeningBook::moves(const Position& pos) {
     if (!record.weight) continue;
     for (const ScoredMove& entry : legal) {
       const bool castling = entry.move.type() == MoveType::Castling;
-      // Some books store castling as the king's two-square move.
       if (encode(entry.move) == record.move ||
           (castling && record.move == (entry.move.to() | entry.move.from() << 6)))
         found.push_back({entry.move, record.weight});
@@ -145,4 +141,4 @@ Move OpeningBook::choose(const Position& pos, int variety) {
   return candidates[pick(random_)].move;
 }
 
-}  // namespace ruby
+}

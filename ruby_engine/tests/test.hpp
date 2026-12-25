@@ -32,7 +32,7 @@ void check_equal(const A& actual, const B& expected, const char* text, const std
   report_failure(file, line, message);
 }
 
-}  // namespace ruby::test
+}
 
 #define TEST(name)                                                       \
   static void name();                                                    \

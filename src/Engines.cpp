@@ -6,18 +6,23 @@
 #include <qt_windows.h>
 
 using namespace Qt::StringLiterals;
+using ruby::Habits;
+using ruby::Humanization;
+using ruby::Personality;
+using ruby::Traits;
 
 namespace {
 constexpr int FullSkill = 20;
-// Below their full strength Ruby Engine and Stockfish pick their move from their best four, so four are needed to
-// show the one they pick.
 constexpr int PickedFrom = 4;
 constexpr int StockfishLowest = 1320;
 constexpr int StockfishHighest = 3190;
-// Preferences need moves to choose from.
 constexpr int Alternatives = 5;
+constexpr int WideChoice = 8;
 constexpr int MaiaSeconds = 20;
+constexpr int LongEnough = 10;
 constexpr int OpeningPieces = 26;
+
+enum Subject { Errors, Slip, Effort, Skill };
 
 QString programFile(const QString& path)
 {
@@ -29,69 +34,133 @@ QString truth(bool value)
     return value ? u"true"_s : u"false"_s;
 }
 
-// The depth at which Stockfish picks its move when it plays at a rating. Searching on would change nothing.
-int pickingDepth(int rating)
-{
-    const double e = double(rating - StockfishLowest) / (StockfishHighest - StockfishLowest);
-    return 1 + int(std::clamp(((37.2473 * e - 40.8525) * e + 22.2943) * e - 0.311438, 0., 19.));
-}
-
-// Ratings below Stockfish's own range are reached by letting it pick from more moves. In matches each of them
-// made it weaker by about the same amount.
-int pickingLines(int rating)
+int skillAt(int rating)
 {
     constexpr double PerLine = 57;
-    return PickedFrom + int(std::lround(std::max(0, StockfishLowest - rating) / PerLine));
+    if (rating < StockfishLowest)
+        return int(std::lround((rating - StockfishLowest) / PerLine));
+    const double e = double(rating - StockfishLowest) / (StockfishHighest - StockfishLowest);
+    return int(std::clamp(((37.2473 * e - 40.8525) * e + 22.2943) * e - 0.311438, 0., FullSkill - 1.));
 }
 
-void askRuby(EngineTask& task, const EngineSettings& settings)
+int skillOf(const EngineSettings& settings)
 {
-    constexpr const char* Styles[] = {"Balanced", "Solid", "Balanced", "Aggressive"};
+    return settings.rating > 0 ? skillAt(settings.rating) : settings.skill;
+}
+
+double carelessness(const Humanization& habits, const Moment& moment)
+{
+    return 1 - habits.awareness / 100. * moment.situation.tactical;
+}
+
+bool slips(const Moment& moment)
+{
+    return moment.chance.about(Slip).uniform() < moment.condition.slips;
+}
+
+double formShown(const Humanization& habits, const Moment& moment)
+{
+    const double form = moment.condition.form;
+    return form < 0 ? form * carelessness(habits, moment) : form;
+}
+
+double freedom(const Humanization& habits, const Moment& moment)
+{
+    constexpr double RoughnessAlike = 50;
+    return std::min(moment.condition.roughness * carelessness(habits, moment) / RoughnessAlike, 1.);
+}
+
+double restlessness(const Humanization& habits)
+{
+    const double unsteady = (100 - habits.consistency) / 100., uneven = habits.unevenness / 100.;
+    return unsteady * unsteady + uneven * uneven;
+}
+
+void askRuby(EngineTask& task, const EngineSettings& settings, const Persona& persona)
+{
+    const auto name = [](std::string_view text) { return QString::fromLatin1(text.data(), qsizetype(text.size())); };
+    for (const ruby::Trait& trait : Traits)
+        task.options << std::pair(name(trait.name), QString::number(persona.personality.*trait.value));
+    for (const ruby::Habit& habit : Habits)
+        task.options << std::pair(name(habit.name), QString::number(persona.habits.*habit.value - Humanization().*habit.value));
+    task.options << std::pair(u"Personality Seed"_s, QString::number(persona.seed & INT_MAX));
     task.options << std::pair(u"UCI_LimitStrength"_s, truth(settings.rating > 0));
     if (settings.rating > 0) {
         task.options << std::pair(u"UCI_Elo"_s, QString::number(settings.rating));
         task.lines = std::max(task.lines, PickedFrom);
     }
-    task.options << std::pair(u"Playing Style"_s, QString::fromLatin1(Styles[settings.taste.style]))
-                 << std::pair(u"Tactical Vision"_s, QString::number(settings.vision));
+    task.options << std::pair(u"Tactical Vision"_s, QString::number(settings.vision));
 }
 
-void askStockfish(EngineTask& task, const EngineSettings& settings, int wanted)
+void askStockfish(EngineTask& task, const EngineSettings& settings, const Humanization& habits, const Moment& moment, int wanted)
 {
-    // In matches at ratings from 1320 to 2400 a fifth move to pick from cost about this much.
-    constexpr int FurtherMove = 100;
-    task.options << std::pair(u"Skill Level"_s, QString::number(settings.skill))
-                 << std::pair(u"UCI_LimitStrength"_s, truth(settings.rating > 0));
     if (settings.vision > 0) {
         task.glance = 2 * settings.vision - 1;
         task.lines = std::max(task.lines, Alternatives);
     }
-    // It picks from every move it lists, and the more there are the weaker it plays. So preferences get none to
-    // themselves here, and a higher rating makes up for those that are only to be shown.
+    if (settings.rating == 0) {
+        const double zeal = std::clamp(1.25 * moment.situation.demand() + 0.15 * moment.chance.about(Effort).normal(), 0.1, 1.);
+        task.seconds *= 1 - habits.timeVariation / 100. * (1 - zeal);
+    }
+    const int own = skillOf(settings);
+    if (own == FullSkill) {
+        task.options << std::pair(u"Skill Level"_s, QString::number(FullSkill)) << std::pair(u"UCI_LimitStrength"_s, truth(false));
+        if (slips(moment))
+            task.lines = std::max(task.lines, WideChoice);
+        else if (ruby::roughness_at_best(moment.condition) > 0)
+            task.lines = std::max(task.lines, Alternatives);
+        return;
+    }
+
+    constexpr double FurtherMove = 0.45;
+    constexpr double Mistake = 0.028;
+    constexpr double Restlessness = 0.15;
+    constexpr int SlipDepth = 3;
+    constexpr double MostFurther = 4.5;
+    const double alike = MostFurther * (1 - std::max(0, own) / double(FullSkill)) * freedom(habits, moment);
+    const int further = int(alike + moment.chance.about(Errors).uniform());
+    const int shown = std::max(0, wanted - PickedFrom - std::max(0, -own) - further);
+    const double toll = Mistake * habits.mistakes + Restlessness * restlessness(habits);
+    const double today = own + formShown(habits, moment) - slips(moment) * SlipDepth + toll + FurtherMove * (further + shown);
+    const int skill = std::min(int(std::floor(today + moment.chance.about(Skill).uniform())), FullSkill - 1);
+    task.lines = std::max(wanted, PickedFrom + std::max(0, -skill) + further);
+    task.options << std::pair(u"Skill Level"_s, QString::number(std::max(0, skill)))
+                 << std::pair(u"UCI_LimitStrength"_s, truth(settings.rating > 0 && skill == own));
     if (settings.rating > 0) {
-        const int picked = pickingLines(settings.rating);
-        task.lines = std::max(wanted, picked);
-        const int rating = std::clamp(settings.rating + FurtherMove * (task.lines - picked), StockfishLowest, StockfishHighest);
-        task.options << std::pair(u"UCI_Elo"_s, QString::number(rating));
-        task.depth = std::min(settings.depth > 0 ? settings.depth : INT_MAX, pickingDepth(rating));
-    } else if (settings.skill < FullSkill) {
-        task.lines = std::max(wanted, PickedFrom);
+        task.options << std::pair(u"UCI_Elo"_s, QString::number(std::max(settings.rating, StockfishLowest)));
+        task.depth = std::min(settings.depth > 0 ? settings.depth : INT_MAX, 1 + std::max(0, skill));
     }
 }
 
-void askMaia(EngineTask& task, const EngineSettings& settings, const chess::Position& now)
+void askMaia(EngineTask& task, const EngineSettings& settings, const Persona& persona, const Moment& moment,
+             const chess::Position& now)
 {
-    const int rating = settings.rating > 0 ? settings.rating : traitsOf(EngineKind::Maia).highestRating;
-    // Its variety is that of the people it learned from: openings come up as often as they are played.
+    constexpr double Doubling = 200;
+    constexpr int SlipDepth = 600;
+    constexpr double Drawing = 350;
+    constexpr double Restlessness = 180;
+    constexpr double SlipFreedom = 0.8;
+    const EngineTraits traits = traitsOf(EngineKind::Maia);
+    const Humanization& habits = persona.habits;
+    const int rating = settings.rating > 0 ? settings.rating : traits.highestRating;
+    const double drawing = std::max(std::pow(habits.imperfection / 100., 3) - std::pow(settings.temperature, 3), 0.);
+    const double toll = Drawing * drawing + Restlessness * std::pow(restlessness(habits), 2) + SlipDepth * habits.mistakes / 100.;
+    const double price = 1 + std::max(rating - 1500, 0) / 800.;
+    const double form = Doubling * formShown(habits, moment) + price * toll - slips(moment) * SlipDepth;
+    const int today = std::clamp(rating + int(std::lround(form)), traits.lowestRating, traits.highestRating);
     const bool opening = 64 - std::count(now.squares.begin(), now.squares.end(), '.') >= OpeningPieces;
-    const double temperature = opening ? std::max(settings.temperature, settings.variety / 100.) : settings.temperature;
+    const double temperature = std::max({settings.temperature, freedom(habits, moment), slips(moment) ? SlipFreedom : 0.,
+                                         opening ? settings.variety / 100. : 0.});
     task.options = {{u"Model"_s, settings.model}, {u"Device"_s, settings.device},
-                    {u"Threads"_s, QString::number(settings.threads)}, {u"SelfElo"_s, QString::number(rating)},
+                    {u"Threads"_s, QString::number(settings.threads)}, {u"SelfElo"_s, QString::number(today)},
                     {u"OppoElo"_s, QString::number(settings.opponent > 0 ? settings.opponent : rating)},
-                    {u"Temperature"_s, QString::number(temperature)}, {u"TopP"_s, QString::number(settings.topShare)},
-                    {u"History"_s, truth(settings.history)}};
+                    {u"Temperature"_s, QString::number(temperature, 'g', 3)}, {u"TopP"_s, QString::number(settings.topShare)},
+                    {u"History"_s, truth(settings.history)},
+                    {u"Seed"_s, QString::number(moment.chance.about(Errors).bits() >> 33)}};
     task.seconds = MaiaSeconds;
     task.depth = 0;
+    if (habits.guard > 0 && habits != Humanization{})
+        task.lines = std::max(task.lines, 2);
 }
 }
 
@@ -120,7 +189,6 @@ int processors()
     return std::max(1, QThread::idealThreadCount());
 }
 
-// Half of the processors, so that detection, the interface and the chess program itself stay quick.
 int usualThreads()
 {
     return std::clamp(processors() / 2, 1, 8);
@@ -138,11 +206,48 @@ EngineSettings settingsOf(EngineKind engine, const QVariantMap& values)
 {
     const EngineTraits traits = traitsOf(engine);
     const auto number = [&](const char* name) { return values.value(QLatin1StringView(name)).toInt(); };
+    const auto take = [&values](std::string_view name, int& target, int least, int most) {
+        if (const auto value = values.constFind(keyOf(name)); value != values.constEnd())
+            target = std::clamp(value->toInt(), least, most);
+    };
     EngineSettings result;
     if (const int rating = number("rating"); rating > 0)
         result.rating = std::clamp(rating, traits.lowestRating, traits.highestRating);
-    result.taste = {Taste::Style(std::clamp(number("style"), int(Taste::NoStyle), int(Taste::Aggressive))),
-                    values["explainable"].toBool(), values["simpleWins"].toBool()};
+
+    result.style = ruby::Style(std::clamp(number("style"), 0, int(ruby::StyleNames.size()) - 1));
+    Personality& personality = result.persona.personality;
+    personality = ruby::personality_of(result.style);
+    if (result.style != ruby::Style::None)
+        for (const ruby::Trait& trait : Traits)
+            take(trait.name, personality.*trait.value, trait.least, 100);
+    const size_t humanness = size_t(std::max(0, number("humanization")));
+    Humanization& habits = result.persona.habits;
+    if (humanness < ruby::HumannessNames.size())
+        habits = ruby::humanization_of(ruby::Humanness(humanness));
+    else
+        for (const ruby::Habit& habit : Habits)
+            take(habit.name, habits.*habit.value, 0, habit.most);
+    if (engine == EngineKind::Maia)
+        habits.timeVariation = 0;
+
+    const size_t level = size_t(std::max(0, number("variation")));
+    result.variation.amount = level < Variation::Levels.size() ? Variation::Levels[level] : std::clamp(number("variationAmount"), 0, 100);
+    take("variationEvery", result.variation.every, 0, 100);
+    result.variation.seed = quint32(std::max(1, number("seed")));
+    result.variation.since = number("since");
+
+    MoveTiming& timing = result.timing;
+    const auto seconds = [&values](const char* name, double usual) { return std::clamp(values.value(QLatin1StringView(name), usual).toDouble(), 0., 600.); };
+    timing.countdown = values["countdown"].toBool();
+    timing.display = number("countdownDisplay") == MoveTiming::Immediate ? MoveTiming::Immediate : MoveTiming::Delayed;
+    timing.automatic = values.value(u"automaticDelay"_s, true).toBool();
+    timing.pace = MoveTiming::Pace(std::clamp(values.value(u"pace"_s, MoveTiming::Natural).toInt(), int(MoveTiming::Instant), int(MoveTiming::Slow)));
+    timing.seconds = seconds("delay", timing.seconds);
+    timing.least = seconds("shortestDelay", timing.least);
+    timing.most = seconds("longestDelay", timing.most);
+
+    result.explainable = values["explainable"].toBool();
+    result.simpleWins = values["simpleWins"].toBool();
     result.variety = std::clamp(number("variety"), 0, 100);
     result.vision = std::clamp(number("vision"), 0, traits.farthestVision);
     result.seconds = number("seconds");
@@ -159,20 +264,44 @@ EngineSettings settingsOf(EngineKind engine, const QVariantMap& values)
     return result;
 }
 
-bool holdsBack(EngineKind engine, const EngineSettings& settings)
+bool holdsBack(EngineKind engine, const EngineSettings& settings, const Persona& persona)
 {
-    return engine != EngineKind::Maia && settings.rating > 0;
+    if (engine == EngineKind::Maia)
+        return false;
+    return settings.rating > 0 || persona.habits != Humanization{};
 }
 
-Taste tasteLeft(EngineKind engine, const EngineSettings& settings)
+Taste tasteLeft(EngineKind engine, const EngineSettings& settings, const Persona& persona, const Moment& moment)
 {
-    Taste taste = settings.taste;
-    if (engine == EngineKind::Ruby && taste.style != Taste::Balanced)
-        taste.style = Taste::NoStyle;
+    Taste taste{.explainable = settings.explainable, .simpleWins = settings.simpleWins};
+    if (engine != EngineKind::Ruby)
+        taste.personality = ruby::showing(ruby::inclined(persona.personality, persona.habits.risk), moment.condition.mood);
     return taste;
 }
 
-EngineTask taskFor(EngineKind engine, const EngineSettings& settings, const Game& game, int wanted)
+Leeway leewayLeft(EngineKind engine, const EngineSettings& settings, const Persona& persona, const Moment& moment)
+{
+    const Humanization& habits = persona.habits;
+    if (engine == EngineKind::Ruby || habits == Humanization{})
+        return {};
+    Leeway leeway;
+    if (habits.guard > 0)
+        leeway.most = 40 + (engine == EngineKind::Maia ? 3.2 : 3.6) * (100 - habits.guard);
+    if (engine == EngineKind::Maia)
+        return leeway;
+    if (const int skill = skillOf(settings); skill < FullSkill) {
+        leeway.most += 8 * (FullSkill - skill);
+        return leeway;
+    }
+    leeway.error = ruby::roughness_at_best(moment.condition) * carelessness(habits, moment);
+    leeway.slip = slips(moment);
+    leeway.sense = habits.awareness / 100.;
+    leeway.chance = moment.chance.about(Errors);
+    return leeway;
+}
+
+EngineTask taskFor(EngineKind engine, const EngineSettings& settings, const Persona& persona, const Moment& moment,
+                   const Game& game, int wanted)
 {
     const qsizetype possible = game.now().moves().size();
     EngineTask task;
@@ -181,14 +310,14 @@ EngineTask taskFor(EngineKind engine, const EngineSettings& settings, const Game
         task.position += u" moves"_s;
     for (const chess::Move& move : game.moves)
         task.position += u' ' + move.uci();
-    task.lines = tasteLeft(engine, settings).any() ? std::max(wanted, Alternatives) : wanted;
-    task.seconds = settings.seconds;
+    task.lines = tasteLeft(engine, settings, persona, moment).any() ? std::max(wanted, Alternatives) : wanted;
     task.depth = settings.depth;
+    task.seconds = settings.seconds > 0 || settings.depth > 0 || !holdsBack(engine, settings, persona) ? settings.seconds : LongEnough;
     if (engine == EngineKind::Maia) {
-        askMaia(task, settings, game.now());
+        askMaia(task, settings, persona, moment, game.now());
     } else {
         task.options = {{u"Threads"_s, QString::number(settings.threads)}, {u"Hash"_s, QString::number(settings.hash)}};
-        engine == EngineKind::Ruby ? askRuby(task, settings) : askStockfish(task, settings, wanted);
+        engine == EngineKind::Ruby ? askRuby(task, settings, persona) : askStockfish(task, settings, persona.habits, moment, wanted);
     }
     task.lines = std::min(task.lines, int(possible));
     return task;

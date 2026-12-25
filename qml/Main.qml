@@ -15,7 +15,6 @@ Window {
 
     onWidthChanged: saveSize.restart()
     onHeightChanged: saveSize.restart()
-    // Overlays are windows of their own and would otherwise keep Ruby running.
     onClosing: Qt.quit()
 
     Component.onCompleted: {

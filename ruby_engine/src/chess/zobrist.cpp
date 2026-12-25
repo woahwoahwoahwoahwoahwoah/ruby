@@ -33,7 +33,7 @@ constexpr Keys make_keys() {
   return keys;
 }
 
-}  // namespace
+}
 
 constexpr Keys Table = make_keys();
 
@@ -85,7 +85,7 @@ struct CuckooTable {
 
 const CuckooTable Cuckoo;
 
-}  // namespace
+}
 
 Move reversible_move(Key difference) {
   int slot = CuckooTable::first_slot(difference);
@@ -95,4 +95,4 @@ Move reversible_move(Key difference) {
   return Move::none();
 }
 
-}  // namespace ruby::zobrist
+}

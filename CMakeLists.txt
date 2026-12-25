@@ -12,15 +12,10 @@ option(RUBY_TESTS "Build advisor_check, which tests everything behind the adviso
 list(APPEND CMAKE_PREFIX_PATH "C:/Qt/6.12.1/msvc2022_64")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
-# Ruby's own chess engine, a separate program just like Stockfish. It is added here, before the settings below
-# that are meant for the app alone, and built into the folder of the engines, since Windows takes ruby.exe and
-# Ruby.exe for the same file.
 add_subdirectory(ruby_engine)
 set_target_properties(ruby_core ruby PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_target_properties(ruby PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:RubyApp>/engines")
 
-# Maia-3, one more program of its own. The published models are passed on unchanged, together with the
-# license and the source code of the program that plays with them.
 function(fetch file hash url)
   file(DOWNLOAD "${url}" "${RUBY_DEPS_DIR}/${file}" TLS_VERIFY ON EXPECTED_HASH SHA256=${hash})
 endfunction()
@@ -55,10 +50,9 @@ add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WIN
 file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}" SOURCE_DIR)
 add_compile_options(/utf-8 /EHsc /permissive- /MP "/d1trimfile:${SOURCE_DIR}" "/d1trimfile:${CMAKE_SOURCE_DIR}")
 
-# What the advisor shares with Ruby's own engine: the rules, the evaluation and the opening book.
 file(GLOB RULES CONFIGURE_DEPENDS ruby_engine/src/chess/*.cpp)
-add_library(ruby_rules STATIC ${RULES} ruby_engine/src/engine/evaluation.cpp ruby_engine/src/endgame/endgame.cpp
-  ruby_engine/src/opening/book.cpp)
+add_library(ruby_rules STATIC ${RULES} ruby_engine/src/engine/evaluation.cpp ruby_engine/src/engine/personality.cpp
+  ruby_engine/src/engine/situation.cpp ruby_engine/src/endgame/endgame.cpp ruby_engine/src/opening/book.cpp)
 set_target_properties(ruby_rules PROPERTIES AUTOMOC OFF)
 target_include_directories(ruby_rules PUBLIC ruby_engine/src)
 
@@ -72,8 +66,6 @@ target_include_directories(engine PUBLIC "${RUBY_ENGINE_DIR}/src")
 target_include_directories(engine SYSTEM PRIVATE "${RUBY_ORT_DIR}/build/native/include")
 target_link_libraries(engine PUBLIC ${OpenCV_LIBS} "${ORT_BIN}/onnxruntime.lib" d3d11 dxgi magnification dwmapi)
 
-# The official Windows package of Stockfish 19. The program is passed on unchanged and all the rest of the package,
-# its source code above all, in an archive, as its license asks.
 set(STOCKFISH_FILE stockfish-windows-x86-64-universal)
 set(STOCKFISH_PACKAGE "${RUBY_DEPS_DIR}/stockfish-19-windows-x86-64-universal.zip")
 file(DOWNLOAD "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/${STOCKFISH_FILE}.zip"
@@ -99,14 +91,17 @@ qt_add_executable(RubyApp WIN32
   src/Chess.cpp src/Chess.h
   src/GameTracker.cpp src/GameTracker.h
   src/UciEngine.cpp src/UciEngine.h
+  src/Persona.cpp src/Persona.h
+  src/Moment.cpp src/Moment.h
   src/Engines.cpp src/Engines.h
   src/MoveChooser.cpp src/MoveChooser.h
+  src/MoveTiming.cpp src/MoveTiming.h
   src/EngineConfig.cpp src/EngineConfig.h
   assets/ruby.rc)
 set_target_properties(RubyApp PROPERTIES OUTPUT_NAME Ruby)
 
 set(QML
-  qml/Main.qml qml/Theme.qml qml/Preferences.qml qml/Engines.qml qml/EngineSettings.qml
+  qml/Main.qml qml/Theme.qml qml/Preferences.qml qml/Engines.qml qml/EngineSettings.qml qml/Personalities.qml
   qml/controls/Facet.qml qml/controls/RubyButton.qml qml/controls/RubySwitch.qml
   qml/controls/RubySelect.qml qml/controls/RubySlider.qml qml/controls/RubyField.qml
   qml/controls/RubyToolTip.qml qml/controls/RubyScrollBar.qml qml/controls/RubyFilter.qml
@@ -114,15 +109,18 @@ set(QML
   qml/parts/TitleBar.qml qml/parts/TabStrip.qml qml/parts/CaptionButton.qml
   qml/parts/BoardView.qml qml/parts/BoardPicker.qml qml/parts/Reading.qml qml/parts/ConfidenceBar.qml
   qml/parts/StatusMark.qml qml/parts/Notices.qml qml/parts/BoardOverlay.qml
-  qml/parts/SettingRow.qml qml/parts/SettingsGroup.qml qml/parts/MoreSettings.qml qml/parts/DetectionSwitch.qml
-  qml/parts/MoveArrows.qml qml/parts/MoveRow.qml qml/parts/EnginePicker.qml qml/parts/ConfigGroup.qml qml/parts/TrayMenu.qml
+  qml/parts/SettingRow.qml qml/parts/SettingsColumns.qml qml/parts/SettingsGroup.qml qml/parts/MoreSettings.qml qml/parts/DetectionSwitch.qml
+  qml/parts/MoveArrows.qml qml/parts/MoveRow.qml qml/parts/Countdown.qml qml/parts/EnginePicker.qml qml/parts/ConfigGroup.qml
+  qml/parts/SliderGrid.qml qml/parts/StyleGroup.qml qml/parts/HumanizationGroup.qml qml/parts/VariationGroup.qml
+  qml/parts/TimingGroup.qml qml/parts/TrayMenu.qml
   qml/pages/OverviewPage.qml qml/pages/AdvisorPage.qml qml/pages/EnginePage.qml qml/pages/DetectionPage.qml qml/pages/PiecesPage.qml
   qml/pages/ActivityPage.qml qml/pages/SettingsPage.qml)
 foreach(file ${QML})
   get_filename_component(name ${file} NAME)
   set_source_files_properties(${file} PROPERTIES QT_RESOURCE_ALIAS ${name})
 endforeach()
-set_source_files_properties(qml/Theme.qml qml/Preferences.qml qml/Engines.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme.qml qml/Preferences.qml qml/Engines.qml qml/Personalities.qml
+  PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 file(GLOB PIECES RELATIVE "${CMAKE_SOURCE_DIR}" assets/pieces/*.svg)
 
 qt_add_qml_module(RubyApp
@@ -230,8 +228,8 @@ include(CPack)
 
 if(RUBY_TESTS)
   add_executable(advisor_check tests/advisor_check.cpp
-    src/Chess.cpp src/GameTracker.cpp src/UciEngine.cpp src/UciEngine.h src/Engines.cpp src/MoveChooser.cpp
-    src/EngineConfig.cpp)
+    src/Chess.cpp src/GameTracker.cpp src/UciEngine.cpp src/UciEngine.h src/Persona.cpp src/Moment.cpp src/Engines.cpp
+    src/MoveChooser.cpp src/MoveTiming.cpp src/EngineConfig.cpp)
   target_include_directories(advisor_check PRIVATE src)
   target_link_libraries(advisor_check PRIVATE ruby_rules Qt6::Gui)
 endif()

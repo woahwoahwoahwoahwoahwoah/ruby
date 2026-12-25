@@ -1,7 +1,9 @@
 #include "Advisor.h"
 #include <QQmlEngine>
+#include <QSettings>
 #include <algorithm>
 #include <bit>
+#include <limits>
 
 using namespace Qt::StringLiterals;
 using chess::Move;
@@ -21,6 +23,10 @@ constexpr int SquaresNamed = 4;
 constexpr int UsefulDepth = 8;
 constexpr int UsefulAfter = 350;
 constexpr int LineLength = 8;
+constexpr int Tick = 100;
+constexpr auto MatchesKey = "matches"_L1;
+static_assert(size_t(Advisor::Humanness::Custom) == ruby::HumannessNames.size());
+static_assert(size_t(Advisor::Level::Custom) == Variation::Levels.size());
 
 QString scoreText(const EngineScore& score, bool whiteToMove)
 {
@@ -34,9 +40,12 @@ Advisor::Advisor(Session* session, QObject* parent)
     : QObject(parent), m_session(session), m_engine(new UciEngine), m_program{0, m_traits.name, m_traits.file, {}},
       m_chooser(QCoreApplication::applicationDirPath() + u"/engines/ruby.bin"_s)
 {
+    m_matchesBefore = m_match = QSettings().value(MatchesKey).toInt();
     m_clock.start();
     m_again.setSingleShot(true);
+    m_tick.setInterval(Tick);
     connect(&m_again, &QTimer::timeout, this, &Advisor::observe);
+    connect(&m_tick, &QTimer::timeout, this, &Advisor::tick);
     connect(session, &Session::observed, this, &Advisor::observe);
     connect(session, &Session::stateChanged, this, [this] {
         operate();
@@ -112,23 +121,57 @@ QVariantMap Advisor::traitsOf(int engine)
             {"license", traits.license}, {"source", traits.source}};
 }
 
+QVariantMap Advisor::profileOf(int style)
+{
+    const ruby::Personality personality = ruby::personality_of(ruby::Style(std::clamp<int>(style, NoStyle, Practical)));
+    QVariantMap parts;
+    for (const ruby::Trait& trait : ruby::Traits)
+        parts[keyOf(trait.name)] = personality.*trait.value;
+    return parts;
+}
+
+QVariantMap Advisor::habitsOf(int humanness)
+{
+    const int strongest = int(ruby::HumannessNames.size()) - 1;
+    const ruby::Humanization habits = ruby::humanization_of(ruby::Humanness(std::clamp(humanness, 0, strongest)));
+    QVariantMap parts;
+    for (const ruby::Habit& habit : ruby::Habits)
+        parts[keyOf(habit.name)] = habits.*habit.value;
+    return parts;
+}
+
 void Advisor::setConfig(const QVariantMap& config)
 {
     if (m_config == config)
         return;
     m_config = config;
-    m_enabled = config.value("enabled").toBool();
-    m_wanted = config.value("several").toBool() ? std::clamp(config.value("candidates").toInt(), 1, 5) : 1;
+    const bool enabled = config.value("enabled").toBool();
+    const int wanted = config.value("several").toBool() ? std::clamp(config.value("candidates").toInt(), 1, 5) : 1;
     const EngineKind engine = kindOf(config.value("engine").toInt());
-    const int variety = std::exchange(m_settings, settingsOf(engine, config.value("play").toMap())).variety;
+    EngineSettings settings = settingsOf(engine, config.value("play").toMap());
     if (engine != m_employed)
         employ(engine);
-    if (variety != m_settings.variety)
+    if (settings.variety != m_settings.variety)
         m_bookMove.clear();
-    m_search = None;
+    const bool timed = m_settings.timing != settings.timing;
+    m_settings.timing = settings.timing;
+    if (enabled != m_enabled || wanted != m_wanted || settings != m_settings)
+        m_search = None;
+    m_enabled = enabled;
+    m_wanted = wanted;
+    m_settings = settings;
     emit configChanged();
+    emit personaChanged();
+    emit ticked();
     operate();
     observe();
+    if (!m_settings.timing.countdown) {
+        showNow();
+    } else if (timed && m_counting) {
+        schedule();
+        if (m_seen && (state() == Thinking || state() == Waiting || state() == Showing))
+            advise();
+    }
 }
 
 void Advisor::operate()
@@ -140,13 +183,12 @@ void Advisor::operate()
     } else if (m_session->running() && m_failure.isEmpty()) {
         Game start;
         start.line << Position::initial();
-        m_program.options = taskFor(m_employed, m_settings, start, m_wanted).options;
+        const Persona persona = varied(m_settings.persona, m_settings.variation, int(m_employed), m_match);
+        m_program.options = taskFor(m_employed, m_settings, persona, momentOf(start, persona), start, m_wanted).options;
         onEngine([program = m_program](UciEngine* engine) { engine->open(program); });
     }
 }
 
-// Puts another engine to work. What the last one had found is dropped, since neither its evaluations nor
-// its depths compare with those of the next.
 void Advisor::employ(EngineKind engine)
 {
     onEngine([](UciEngine* engine) { engine->close(); });
@@ -156,11 +198,11 @@ void Advisor::employ(EngineKind engine)
     m_program = {++m_task, m_traits.name, m_traits.file, {}};
     m_failure.clear();
     m_ready = false;
+    m_calculation = 0;
     m_model.clear();
     emit modelChanged();
 }
 
-// Maia-3 says which model it has loaded, and what keeps it from doing as it was told.
 void Advisor::hear(const QString& remark)
 {
     if (m_employed != EngineKind::Maia)
@@ -227,14 +269,12 @@ Sight Advisor::sightOf(const Session::Focus& seen)
     return {seen.reading.labels, seen.reading.ground, seen.fixedSide ? seen.fixedSide : seen.apparentSide};
 }
 
-// A picture that no legal move explains may only be passing: a piece in motion, a menu, another window.
 qint64 Advisor::patience(const Session::Focus& seen) const
 {
     if (GameTracker::isStart(seen.reading.labels))
         return 0;
     if (!m_tracker.game() || seen.board != m_board)
         return FirstLook;
-    // While a promotion is being decided, most sites lay the choice over one file.
     if (std::any_of(m_legal.begin(), m_legal.end(), [](const Move& move) { return move.promotion; })) {
         const chess::Squares known = chess::oriented(m_position->squares, m_whiteBelow);
         unsigned files = 0;
@@ -264,7 +304,7 @@ void Advisor::observe()
     }
     if (m_fixedSide != seen.fixedSide) {
         m_fixedSide = seen.fixedSide;
-        m_tracker = {};
+        m_tracker.reread();
         m_unexplained.reset();
     }
 
@@ -316,7 +356,6 @@ void Advisor::observe()
     m_again.start(LookAgain);
 }
 
-// Nothing may be shown from here on until the board is seen to hold the position again.
 void Advisor::lookAway()
 {
     if (!std::exchange(m_seen, false))
@@ -350,7 +389,6 @@ void Advisor::begin(const Session::Focus& seen)
         say(Unclear, tr("Position unclear"), fault);
 }
 
-// The board shows the position the tracker is at.
 void Advisor::adopt(const Session::Focus& seen)
 {
     const Game& game = *m_tracker.game();
@@ -358,6 +396,7 @@ void Advisor::adopt(const Session::Focus& seen)
     const bool moved = !game.turnKnown || m_position != game.now();
     if (moved)
         leave();
+    meet(game.match);
     m_session->setSide(seen.board, game.whiteBelow);
     m_seen = true;
     m_lostAt = -1;
@@ -372,6 +411,8 @@ void Advisor::adopt(const Session::Focus& seen)
         m_position = game.now();
         m_legal = m_position->moves();
         m_search = None;
+        m_arrived = m_clock.elapsed();
+        m_counting = m_settings.timing.countdown;
     } else if (settled && m_whiteBelow == game.whiteBelow && m_search != None) {
         return;
     }
@@ -379,16 +420,37 @@ void Advisor::adopt(const Session::Focus& seen)
     advise();
 }
 
+void Advisor::meet(int match)
+{
+    match += m_matchesBefore;
+    if (match == m_match)
+        return;
+    m_match = match;
+    if (QSettings settings; settings.value(MatchesKey).toInt() < match)
+        settings.setValue(MatchesKey, match);
+    m_search = None;
+    emit personaChanged();
+    if (m_settings.variation.amount > 0)
+        m_session->activity()->record(ActivityModel::Advice, tr("%1 varies its personality").arg(m_traits.name),
+                                      moods().isEmpty() ? tr("Close to the one set up") : moods().join(u", "_s));
+}
+
+QStringList Advisor::moods() const
+{
+    return moodsOf(m_settings.variation, int(m_employed), m_match);
+}
+
 void Advisor::leave()
 {
-    if (m_search != Done)
-        record();
+    record();
     m_position.reset();
     m_legal.clear();
     m_bookMove.clear();
     m_report = {};
     m_choice = {};
     m_moves.clear();
+    m_delays.clear();
+    m_statistics.clear();
 }
 
 void Advisor::advise()
@@ -405,29 +467,76 @@ void Advisor::advise()
     } else {
         if (m_search == None)
             analyze();
-        if (!m_choice.lines.isEmpty())
-            present();
-        else if (m_search == Done && !m_trouble.isEmpty())
+        const QString progress = (m_search == Done ? tr("%1 has finished") : m_ready ? tr("%1 is analyzing") : tr("Starting %1"))
+                                     .arg(m_traits.name);
+        const bool found = !m_choice.lines.isEmpty();
+        if (!found && m_search == Done && !m_trouble.isEmpty())
             say(Failed, tr("%1 cannot play").arg(m_traits.name), m_trouble);
-        else if (m_search == Done)
+        else if (!found && m_search == Done)
             say(Unclear, toMove, tr("%1 has no advice for this position.").arg(m_traits.name));
+        else if (hidden())
+            say(Waiting, toMove, tr("%1. Its move appears after the countdown.").arg(progress));
+        else if (!found)
+            say(Thinking, toMove, progress);
         else
-            say(Thinking, toMove, (m_ready ? tr("%1 is analyzing") : tr("Starting %1")).arg(m_traits.name));
+            present();
     }
 }
 
 void Advisor::analyze()
 {
     const Game& game = *m_tracker.game();
-    EngineTask task = taskFor(m_employed, m_settings, game, m_wanted);
+    m_persona = varied(m_settings.persona, m_settings.variation, int(m_employed), m_match);
+    m_moment = momentOf(game, m_persona);
+    EngineTask task = taskFor(m_employed, m_settings, m_persona, m_moment, game, m_wanted);
     task.id = ++m_task;
     if (m_bookMove.isEmpty() && m_settings.variety > 0 && m_traits.evaluates)
         m_bookMove = m_chooser.bookMove(game, m_settings.variety);
     m_report = {};
-    m_choice = m_chooser.choose(game, m_report, {}, m_bookMove);
+    m_choice = m_chooser.choose(game, m_report, {}, {}, m_bookMove);
+    m_recorded = false;
     m_trouble.clear();
     m_search = Running;
+    m_asked = m_ready ? m_clock.elapsed() : -1;
     onEngine([task](UciEngine* engine) { engine->analyze(task); });
+    schedule();
+}
+
+void Advisor::schedule()
+{
+    if (!m_counting)
+        return;
+    m_delay = delayFor(m_employed, m_settings, m_moment, m_calculation);
+    m_delays = hidden() ? QHash<QString, double>() : delaysFor(m_employed, m_settings, *m_tracker.game(), m_moment, m_calculation);
+    m_tick.start();
+    emit ticked();
+}
+
+void Advisor::tick()
+{
+    const double now = waited();
+    const bool open = hidden()                 ? now < m_delay
+                      : m_search == Running    ? now < m_settings.timing.most
+                                               : std::ranges::any_of(m_moves, [now](const QVariant& move) { return now < move.toMap()["delay"].toDouble(); });
+    if (open)
+        emit ticked();
+    else
+        showNow();
+}
+
+double Advisor::waited() const
+{
+    return m_counting ? double(m_clock.elapsed() - m_arrived) / 1000 : std::numeric_limits<double>::infinity();
+}
+
+void Advisor::showNow()
+{
+    m_tick.stop();
+    if (!std::exchange(m_counting, false))
+        return;
+    emit ticked();
+    if (m_seen && state() == Waiting)
+        advise();
 }
 
 void Advisor::halt()
@@ -442,10 +551,16 @@ void Advisor::receive(const EngineReport& report)
 {
     if (report.task != m_task || m_search != Running)
         return;
-    if (report.finished)
+    if (report.finished) {
         m_search = Done;
-    else if (holdsBack(m_employed, m_settings))
+        if (m_asked >= 0) {
+            const double seconds = double(m_clock.elapsed() - m_asked) / 1000;
+            m_calculation = m_calculation > 0 ? 0.7 * m_calculation + 0.3 * seconds : seconds;
+            emit ticked();
+        }
+    } else if (holdsBack(m_employed, m_settings, m_persona)) {
         return;
+    }
     const auto legal = [this](const EngineLine& line) {
         const auto move = Move::fromUci(line.moves.first());
         return move && m_legal.contains(*move);
@@ -459,17 +574,17 @@ void Advisor::receive(const EngineReport& report)
     }
     if (usable) {
         m_report = report;
-        m_choice = m_chooser.choose(*m_tracker.game(), report, tasteLeft(m_employed, m_settings), m_bookMove);
+        m_choice = m_chooser.choose(*m_tracker.game(), report, tasteLeft(m_employed, m_settings, m_persona, m_moment),
+                                    leewayLeft(m_employed, m_settings, m_persona, m_moment), m_bookMove);
+        tally();
     }
     if (m_seen)
         advise();
-    if (report.finished)
-        record();
 }
 
 void Advisor::record()
 {
-    if (m_moves.isEmpty())
+    if (m_moves.isEmpty() || std::exchange(m_recorded, true))
         return;
     const QVariantMap first = m_moves.first().toMap();
     const EngineLine& line = m_choice.lines.first();
@@ -480,7 +595,6 @@ void Advisor::record()
                                   found + u"  "_s + first["line"].toString());
 }
 
-// The evaluation from White's side, or how likely people are to play the move.
 QString Advisor::scoreOf(const EngineLine& line) const
 {
     if (line.likelihood)
@@ -488,27 +602,44 @@ QString Advisor::scoreOf(const EngineLine& line) const
     return line.depth > 0 ? scoreText(line.score, m_position->whiteToMove) : tr("Book");
 }
 
-// Why the recommended move is not simply the engine's first choice.
 QString Advisor::reason() const
 {
-    const auto san = [this](qsizetype index) {
-        const auto move = Move::fromUci(m_choice.lines.value(index).moves.value(0));
-        return move ? m_position->san(*move) : QString();
-    };
+    const auto next = Move::fromUci(m_choice.lines.value(1).moves.value(0));
+    const QString other = next ? m_position->san(*next) : QString();
+    const bool limited = m_settings.rating > 0;
     switch (m_choice.reason) {
     case MoveChoice::EnginesBest: break;
     case MoveChoice::HeldBack:
-        return m_settings.rating > 0 ? tr("Chosen to play at %1.").arg(m_settings.rating)
-                                     : tr("Chosen for skill level %1.").arg(m_settings.skill);
+        return limited                                    ? tr("Chosen to play at %1.").arg(m_settings.rating)
+               : m_persona.habits != ruby::Humanization{} ? tr("Chosen as a person might. The engine prefers %1.").arg(other)
+                                                          : tr("Chosen for skill level %1.").arg(m_settings.skill);
     case MoveChoice::FromBook: return tr("From the opening book.");
     case MoveChoice::ShortSighted: return tr("Tactics beyond %n moves are overlooked.", nullptr, m_settings.vision);
-    case MoveChoice::Clearer: return tr("Easier to understand than %1.").arg(san(1));
-    case MoveChoice::SimplerWin: return tr("A simpler win than %1.").arg(san(1));
-    case MoveChoice::MoreSolid: return tr("More solid than %1.").arg(san(1));
-    case MoveChoice::BetterBalanced: return tr("Better balanced than %1.").arg(san(1));
-    case MoveChoice::MoreAggressive: return tr("More aggressive than %1.").arg(san(1));
+    case MoveChoice::Inexact: return tr("Weighed roughly, as a person would. The engine prefers %1.").arg(other);
+    case MoveChoice::Slip: return tr("An inaccuracy on purpose. The engine prefers %1.").arg(other);
+    case MoveChoice::Spared: return tr("Blunder prevention kept %1 out.").arg(other);
+    case MoveChoice::Clearer: return tr("Easier to understand than %1.").arg(other);
+    case MoveChoice::SimplerWin: return tr("A simpler win than %1.").arg(other);
+    case MoveChoice::InStyle: return tr("Fits the personality better than %1.").arg(other);
     }
     return {};
+}
+
+void Advisor::tally()
+{
+    m_statistics.clear();
+    if (m_report.lines.isEmpty())
+        return;
+    const EngineLine& top = m_report.lines.first();
+    const int reach = top.reach > 0 ? std::max(top.reach, top.depth) : 0;
+    m_statistics = {{"depth", top.depth}, {"reach", reach}, {"elapsed", top.elapsed}, {"nodes", top.nodes},
+                    {"speed", top.speed}, {"hashUse", top.hashUse}};
+    if (const auto& outlook = m_choice.lines.first().outlook) {
+        const auto [win, draw, loss] = *outlook;
+        m_statistics.insert({{"whiteWins", m_position->whiteToMove ? win : loss}, {"draw", draw},
+                             {"blackWins", m_position->whiteToMove ? loss : win}});
+    }
+    emit movesChanged();
 }
 
 void Advisor::present()
@@ -534,23 +665,15 @@ void Advisor::present()
                              {"san", played.takeFirst()},
                              {"line", played.join(u' ')},
                              {"score", scoreOf(line)},
+                             {"delay", m_delays.value(line.moves.first())},
                              {"from", shown(first.from)},
                              {"to", shown(first.to)},
                              {"capture", m_position->squares[first.to] != '.'},
                              {"promotion", first.promotion ? QString(QLatin1Char(first.promotion)).toUpper() : QString()}};
     }
     m_moves = moves;
-    m_statistics = {{"running", m_search == Running}};
-    if (!m_report.lines.isEmpty()) {
-        const EngineLine& top = m_report.lines.first();
-        m_statistics.insert({{"depth", top.depth}, {"reach", top.reach}, {"elapsed", top.elapsed}, {"nodes", top.nodes},
-                             {"speed", top.speed}, {"hashUse", top.hashUse}});
-    }
-    if (const auto& outlook = m_choice.lines.first().outlook) {
-        const auto [win, draw, loss] = *outlook;
-        m_statistics.insert({{"whiteWins", m_position->whiteToMove ? win : loss}, {"draw", draw},
-                             {"blackWins", m_position->whiteToMove ? loss : win}});
-    }
+    if (m_search == Done)
+        record();
     const QString why = reason();
     say(Showing, m_position->whiteToMove ? tr("White to move") : tr("Black to move"),
         (m_search == Running ? tr("%1 is analyzing") : tr("%1 has finished")).arg(m_traits.name) + (why.isEmpty() ? why : u". "_s + why));

@@ -12,8 +12,6 @@ constexpr int Slack = 2;
 constexpr int WholeSquare = 44;
 constexpr int Fragment = 22;
 
-// Sites print coordinates into the corners of the outer squares, where they can touch a piece and end up in
-// its outline. Pieces stand in the middle of their square, so what sticks out on one side only is cut off.
 QPolygon withoutCoordinates(const QPolygon& outline, int square)
 {
     const int column = square % 8, row = square / 8;
@@ -47,7 +45,6 @@ QPolygon withoutCoordinates(const QPolygon& outline, int square)
     return result;
 }
 
-// On a hatched square the hatching joins or cuts up the piece, which leaves no shape to trace.
 QPolygon traceable(const QPolygon& outline, int square)
 {
     const QRect box = outline.boundingRect();

@@ -8,7 +8,6 @@ namespace {
 
 constexpr int NoisyWeight = 7;
 
-// Sorts the moves scoring at least the limit to the front, best first.
 void partial_sort(ScoredMove* begin, ScoredMove* end, int limit) {
   ScoredMove* sorted = begin;
   for (ScoredMove* p = begin; p < end; ++p) {
@@ -22,7 +21,7 @@ void partial_sort(ScoredMove* begin, ScoredMove* end, int limit) {
   }
 }
 
-}  // namespace
+}
 
 void Histories::clear() {
   for (auto& side : quiet)
@@ -247,4 +246,4 @@ Move MovePicker::next() {
   }
 }
 
-}  // namespace ruby
+}

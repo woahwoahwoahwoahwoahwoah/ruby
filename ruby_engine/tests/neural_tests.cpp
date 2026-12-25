@@ -33,7 +33,6 @@ std::shared_ptr<Network> random_network(int hidden, int kingBuckets) {
   return network;
 }
 
-// Direct evaluation of the network definition, without incremental updates or vector code.
 Value reference_evaluation(const Network& network, const Position& pos) {
   const int bucket = Network::output_bucket(popcount(pos.occupied()));
   std::int64_t total = 0;
@@ -59,7 +58,7 @@ std::vector<char> read_file(const std::string& path) {
   return {std::istreambuf_iterator<char>(file), {}};
 }
 
-}  // namespace
+}
 
 TEST(network_updates_match_reference) {
   for (const auto& [hidden, buckets] : {std::pair{64, 1}, std::pair{128, 4}, std::pair{192, 7}}) {

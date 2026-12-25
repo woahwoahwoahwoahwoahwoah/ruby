@@ -141,7 +141,6 @@ qintptr WindowChrome::hitTest(QPoint screen) const
 bool WindowChrome::nativeEventFilter(const QByteArray&, void* message, qintptr* result)
 {
     const MSG* msg = static_cast<MSG*>(message);
-    // Posted messages come without a result to fill in.
     const auto answer = [result](qintptr value) {
         if (result)
             *result = value;
@@ -155,7 +154,6 @@ bool WindowChrome::nativeEventFilter(const QByteArray&, void* message, qintptr* 
     }
     switch (msg->message) {
     case WM_CLOSE:
-        // Nobody can close a hidden window by hand. Windows or a setup program wants Ruby to end.
         if (!m_hides || !m_window->isVisible())
             return false;
         m_window->hide();

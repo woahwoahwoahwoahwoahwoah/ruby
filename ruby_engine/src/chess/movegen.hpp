@@ -7,10 +7,8 @@
 
 namespace ruby {
 
-// Noisy holds captures and queen promotions; Quiet holds everything else.
 enum class MoveSet { All, Noisy, Quiet };
 
-// Writes strictly legal moves and returns the end of the list.
 template <MoveSet Set>
 ScoredMove* generate_moves(const Position& pos, ScoredMove* out);
 
@@ -38,4 +36,4 @@ using LegalMoves = MoveList<MoveSet::All>;
 
 std::uint64_t perft(Position& pos, int depth);
 
-}  // namespace ruby
+}

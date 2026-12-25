@@ -74,7 +74,7 @@ bool parse_number(std::string_view text, int& value) {
   return code == std::errc() && end == text.data() + text.size() && value >= 0;
 }
 
-}  // namespace
+}
 
 std::optional<Position> parse_fen(std::string_view fen, std::string* error) {
   const std::vector<std::string_view> fields = split_fields(fen);
@@ -130,4 +130,4 @@ std::string to_fen(const Position& pos) {
   return fen;
 }
 
-}  // namespace ruby
+}

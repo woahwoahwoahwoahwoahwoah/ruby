@@ -17,7 +17,6 @@ using Bytes = std::span<const std::byte>;
 
 [[noreturn]] void damaged() { throw std::runtime_error("the file is damaged or no Maia-3 model"); }
 
-// Both formats store numbers with the lowest byte first, as this processor does.
 template <typename T>
 T read(Bytes bytes, std::size_t offset) {
   if (offset > bytes.size() || bytes.size() - offset < sizeof(T)) damaged();
@@ -35,7 +34,6 @@ std::string_view text(Bytes bytes) {
   return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 
-// The files in the archive by name, without the folder all of them are in.
 std::map<std::string, Bytes, std::less<>> list_files(Bytes archive) {
   constexpr std::size_t EndSize = 22;
   constexpr std::uint32_t EndMark = 0x06054b50;
@@ -76,7 +74,6 @@ class TableReader {
  public:
   explicit TableReader(Bytes table) : table_(table) {}
 
-  // The entries of the dictionary the table consists of.
   std::vector<std::pair<std::string, Item>> read_all();
 
  private:
@@ -148,8 +145,6 @@ void TableReader::recall(std::size_t index) {
   stack_.push_back(memory_[index]);
 }
 
-// Tensors are the only thing a call can make here. Its arguments are the storage, the offset in it,
-// the shape and the strides.
 void TableReader::call() {
   Item arguments = pop();
   const Item function = pop();
@@ -165,54 +160,54 @@ std::vector<std::pair<std::string, Item>> TableReader::read_all() {
   std::vector<std::pair<std::string, Item>> entries;
   for (;;) {
     switch (next<std::uint8_t>()) {
-      case 0x80: next<std::uint8_t>(); break;                                  // PROTO
-      case '}': push(Item::Other); break;                                      // EMPTY_DICT
-      case '(': push(Item::Mark); break;                                       // MARK
-      case 'q': remember(next<std::uint8_t>()); break;                         // BINPUT
-      case 'r': remember(next<std::uint32_t>()); break;                        // LONG_BINPUT
-      case 'h': recall(next<std::uint8_t>()); break;                           // BINGET
-      case 'j': recall(next<std::uint32_t>()); break;                          // LONG_BINGET
-      case 'K': push(Item::Number, next<std::uint8_t>()); break;               // BININT1
-      case 'M': push(Item::Number, next<std::uint16_t>()); break;              // BININT2
-      case 'J': push(Item::Number, next<std::int32_t>()); break;               // BININT
-      case 0x88:                                                               // NEWTRUE
-      case 0x89: push(Item::Other); break;                                     // NEWFALSE
-      case ')': push_tuple({}); break;                                         // EMPTY_TUPLE
-      case 0x85: push_last(1); break;                                          // TUPLE1
-      case 0x86: push_last(2); break;                                          // TUPLE2
-      case 0x87: push_last(3); break;                                          // TUPLE3
-      case 't': push_tuple(pop_to_mark()); break;                              // TUPLE
-      case 'R': call(); break;                                                 // REDUCE
-      case 'X': {                                                              // BINUNICODE
+      case 0x80: next<std::uint8_t>(); break;
+      case '}': push(Item::Other); break;
+      case '(': push(Item::Mark); break;
+      case 'q': remember(next<std::uint8_t>()); break;
+      case 'r': remember(next<std::uint32_t>()); break;
+      case 'h': recall(next<std::uint8_t>()); break;
+      case 'j': recall(next<std::uint32_t>()); break;
+      case 'K': push(Item::Number, next<std::uint8_t>()); break;
+      case 'M': push(Item::Number, next<std::uint16_t>()); break;
+      case 'J': push(Item::Number, next<std::int32_t>()); break;
+      case 0x88:
+      case 0x89: push(Item::Other); break;
+      case ')': push_tuple({}); break;
+      case 0x85: push_last(1); break;
+      case 0x86: push_last(2); break;
+      case 0x87: push_last(3); break;
+      case 't': push_tuple(pop_to_mark()); break;
+      case 'R': call(); break;
+      case 'X': {
         const std::size_t size = next<std::uint32_t>();
         stack_.push_back({.kind = Item::Text, .text = next_text(size)});
         break;
       }
-      case 'c': {                                                              // GLOBAL
+      case 'c': {
         const std::string module = next_line();
         stack_.push_back({.kind = Item::Other, .text = module + " " + next_line()});
         break;
       }
-      case 'Q': {                                                              // BINPERSID
+      case 'Q': {
         const Item id = pop();
         if (id.items.size() < 3 || id.items[1].text != "torch FloatStorage") damaged();
         stack_.push_back({.kind = Item::Storage, .text = id.items[2].text});
         break;
       }
-      case 'u': {                                                              // SETITEMS
+      case 'u': {
         std::vector<Item> items = pop_to_mark();
         if (items.size() % 2) damaged();
         for (std::size_t i = 0; i < items.size(); i += 2)
           entries.emplace_back(items[i].text, std::move(items[i + 1]));
         break;
       }
-      case '.': return entries;                                                // STOP
+      case '.': return entries;
       default: damaged();
     }
   }
 }
 
-}  // namespace
+}
 
 Checkpoint::Checkpoint(const std::filesystem::path& file) {
   const Bytes archive = map(file);
@@ -234,7 +229,6 @@ Checkpoint::Checkpoint(const std::filesystem::path& file) {
         tensor.shape.push_back(size.number);
         count *= size.number;
       }
-      // Only tensors stored row by row can be used where they are.
       std::int64_t stride = count;
       for (std::size_t i = 0; i < tensor.shape.size(); ++i) {
         stride /= tensor.shape[i];
@@ -275,4 +269,4 @@ const Tensor& Checkpoint::operator[](const std::string& name) const {
   return found->second;
 }
 
-}  // namespace maia
+}

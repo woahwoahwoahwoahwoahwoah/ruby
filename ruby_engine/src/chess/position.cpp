@@ -59,7 +59,7 @@ bool validate(const PositionSetup& setup, std::string* error) {
   return true;
 }
 
-}  // namespace
+}
 
 Position::Position() : Position(*from_setup({.board = make_initial_board(), .castling = AllCastling})) {}
 
@@ -609,4 +609,4 @@ void Position::trim_history() {
   state_ = states_.data() + reachable;
 }
 
-}  // namespace ruby
+}

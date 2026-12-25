@@ -228,4 +228,4 @@ void UciSession::report(const SearchInfo& info) {
   send(text);
 }
 
-}  // namespace ruby
+}

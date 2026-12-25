@@ -10,7 +10,6 @@
 
 namespace ruby {
 
-// One quiet position with the search score and the final result, both from White's side.
 struct TrainingRecord {
   static constexpr std::uint8_t UnknownResult = 3;
 
@@ -70,4 +69,4 @@ inline std::uint64_t record_count(const std::string& path) {
   return bytes / sizeof(TrainingRecord);
 }
 
-}  // namespace ruby
+}

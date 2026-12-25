@@ -21,7 +21,6 @@ QString pathOf(EngineKind engine, const QString& name)
     return folderOf(engine).filePath(name + u".json"_s);
 }
 
-// Empty once the file is written.
 QString write(const QString& path, const QByteArray& json)
 {
     QSaveFile file(path);

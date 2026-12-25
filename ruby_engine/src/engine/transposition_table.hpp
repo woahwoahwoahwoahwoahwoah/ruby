@@ -25,8 +25,6 @@ struct TTEntry {
   bool pv = false;
 };
 
-// Entries are written as one 64-bit word plus a 16-bit check that mixes the key with that word,
-// so an entry torn by a concurrent writer reads as a miss.
 class TranspositionTable {
   static constexpr int EntriesPerCluster = 3;
 
@@ -50,7 +48,6 @@ class TranspositionTable {
 
   explicit TranspositionTable(std::size_t megabytes = 16);
 
-  // Returns false and restores the previous size when the memory is not available.
   bool resize(std::size_t megabytes, int threads = 1);
   void clear(int threads = 1);
   void new_search() { generation_ = std::uint8_t(generation_ + GenerationStep); }
@@ -101,4 +98,4 @@ inline void TranspositionTable::prefetch(Key key) const {
 #endif
 }
 
-}  // namespace ruby
+}

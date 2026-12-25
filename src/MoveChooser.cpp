@@ -1,7 +1,6 @@
 #include "MoveChooser.h"
-#include "chess/fen.hpp"
+#include "Moment.h"
 #include "chess/notation.hpp"
-#include "engine/evaluation.hpp"
 #include "opening/book.hpp"
 #include <algorithm>
 #include <cmath>
@@ -11,48 +10,28 @@ constexpr int LineLength = 6;
 constexpr int OpeningMoves = 15;
 constexpr double MateWorth = 10000;
 constexpr double BookLoss = 60;
-// A swing by more than this between the first look and the deeper search is the work of tactics.
 constexpr double TacticalSwing = 100;
 constexpr double LeastGain = 4;
-// What counts as winning, in centipawns and in thousandths of a win. The latter are what engines that model people give,
-// and a preference may cost only so many of them.
 constexpr int Winning = 250;
 constexpr int LikelyWin = 600;
-constexpr int OutlookLoss = 80;
+constexpr int OutlookChange = 80;
+constexpr double StyleMargin = 30;
+constexpr double MostCharm = 20;
+constexpr double LeastSlip = 25;
 
-// What a line is like for the side that begins it.
 struct Character {
     bool recaptures = false;
     bool castles = false;
     bool develops = false;
-    // Moves a piece back. People overlook that more easily than anything else.
     bool retreats = false;
     bool sacrifices = false;
-    // Checks, captures and sacrifices to reckon with. A plain exchange does not count, nor what can be taken for nothing
-    // right away.
     int forcing = 0;
-    // The value of the pieces both sides lose.
     int exchanged = 0;
-    // The evaluation once the first exchanges are over, and how much better each style likes the end.
     int looks = 0;
-    int solidity = 0;
-    int aggression = 0;
+    int safety = 0;
+    int appeal = 0;
 };
 
-std::optional<ruby::Position> positionOf(const Game& game)
-{
-    auto position = ruby::parse_fen(game.line.first().fen().toStdString());
-    for (const chess::Move& move : game.moves) {
-        const ruby::Move next = position ? ruby::parse_uci(*position, move.uci().toStdString()) : ruby::Move::none();
-        if (!next)
-            return {};
-        position->make(next);
-    }
-    return position;
-}
-
-// In centipawns. For an engine that models people it follows from the likelihood instead: 30 less stand for a move
-// that is played about a third as often.
 double worth(const EngineLine& line)
 {
     if (line.likelihood)
@@ -73,23 +52,13 @@ double limited(double value, double most)
     return std::clamp(value, -most, most);
 }
 
-// How well a line suits a style. What is safe is seldom active, so a balanced player wants the most of both together.
-int appeal(const Character& character, Taste::Style style)
+Character characterOf(ruby::Position position, const EngineLine& line, const ruby::Personality& personality,
+                      ruby::PawnTable& pawns)
 {
-    switch (style) {
-    case Taste::NoStyle: break;
-    case Taste::Solid: return character.solidity;
-    case Taste::Balanced: return character.solidity + character.aggression;
-    case Taste::Aggressive: return character.aggression;
-    }
-    return 0;
-}
-
-Character characterOf(ruby::Position position, const QStringList& moves, ruby::PawnTable& pawns)
-{
+    const QStringList& moves = line.moves;
     const ruby::Color us = position.side_to_move();
-    const auto judge = [&](ruby::Style style) {
-        const int value = ruby::evaluate_handcrafted(position, pawns, {style, us});
+    const auto judge = [&](const ruby::Personality& eyes) {
+        const int value = ruby::evaluate_handcrafted(position, pawns, ruby::Taste(eyes, us));
         return position.side_to_move() == us ? value : -value;
     };
 
@@ -113,7 +82,8 @@ Character characterOf(ruby::Position position, const QStringList& moves, ruby::P
                            && std::abs(ruby::rank_of(move.to()) - home) < std::abs(ruby::rank_of(move.from()) - home);
             result.sacrifices = sacrifice;
         } else if (!capture && !settled) {
-            result.looks = judge(ruby::Style::Balanced);
+            result.looks = judge({});
+            result.appeal = judge(personality) - result.looks;
             settled = true;
         }
         const bool exchange = capture && !takesBack && (ply > 0 || !position.see_ge(move, ruby::SeeValue[ruby::Pawn]));
@@ -123,13 +93,110 @@ Character characterOf(ruby::Position position, const QStringList& moves, ruby::P
             lost[position.side_to_move() == us] += ruby::SeeValue[position.captured_type(move)];
         position.make(move);
     }
-    const int plain = judge(ruby::Style::Balanced);
+    const int plain = judge({});
     if (!settled)
         result.looks = plain;
     result.exchanged = std::min(lost[0], lost[1]);
-    result.solidity = judge(ruby::Style::Solid) - plain;
-    result.aggression = judge(ruby::Style::Aggressive) - plain;
+    result.safety = judge(ruby::personality_of(ruby::Style::Solid)) - plain;
+    if (!settled || !line.likelihood)
+        result.appeal = judge(personality) - plain;
     return result;
+}
+
+QList<double> charmsOf(const ruby::Position& position, const QList<EngineLine>& lines, const ruby::Personality& personality,
+                       ruby::PawnTable& pawns)
+{
+    std::vector<ruby::Move> moves;
+    for (const EngineLine& line : lines)
+        moves.push_back(ruby::parse_uci(position, line.moves.first().toStdString()));
+    QList<double> charms(lines.size(), 0);
+    if (std::ranges::any_of(moves, [](ruby::Move move) { return !move; }))
+        return charms;
+    if (personality.originality > 0) {
+        const std::vector<double> surprise = ruby::surprise_of(position, moves, pawns);
+        for (qsizetype i = 0; i < charms.size(); ++i)
+            charms[i] += MostCharm * personality.originality / 100 * surprise[size_t(i)];
+    }
+    if (personality.pressure > 0) {
+        for (qsizetype i = 0; i < charms.size(); ++i) {
+            ruby::Position next = position;
+            next.make(moves[size_t(i)]);
+            charms[i] += MostCharm * personality.pressure / 100 * ruby::difficulty_of(next);
+        }
+    }
+    return charms;
+}
+
+double felt(double worth)
+{
+    constexpr double Scale = 400;
+    const double toMate = MateWorth - std::abs(worth);
+    return Scale * std::tanh(worth / Scale) + (toMate < 1000 ? std::copysign(Scale / std::max(toMate, 1.), worth) : 0);
+}
+
+double misjudgement(const EngineLine& line, const ruby::Chance& chance)
+{
+    quint64 name = 0;
+    for (const QChar letter : line.moves.first())
+        name = name << 8 | letter.unicode();
+    return chance.about(name).normal();
+}
+
+void err(MoveChoice& choice, QList<double>& worths, const Leeway& leeway)
+{
+    QList<double> looks;
+    for (const double worth : worths)
+        looks << felt(worth);
+    const double best = *std::ranges::max_element(looks);
+    double second = -std::numeric_limits<double>::infinity();
+    for (qsizetype i = 0; i < looks.size(); ++i)
+        if (looks[i] < best)
+            second = std::max(second, looks[i]);
+    const double error = leeway.error * (1 - leeway.sense * std::clamp((best - second - 40) / 80, 0., 1.));
+
+    qsizetype chosen = 0;
+    double highest = -std::numeric_limits<double>::infinity();
+    for (qsizetype i = 0; i < looks.size(); ++i) {
+        const double loss = best - looks[i];
+        if ((i > 0 && loss > leeway.most) || (leeway.slip && loss < LeastSlip))
+            continue;
+        const double look = looks[i] + std::max(error, leeway.slip ? LeastSlip : 0) * misjudgement(choice.lines[i], leeway.chance);
+        if (look <= highest)
+            continue;
+        highest = look;
+        chosen = i;
+    }
+    if (chosen == 0)
+        return;
+    const bool slip = leeway.slip && best - looks[chosen] >= LeastSlip;
+    choice.lines.move(chosen, 0);
+    worths.move(chosen, 0);
+    choice.reason = slip ? MoveChoice::Slip : MoveChoice::Inexact;
+}
+
+void spare(MoveChoice& choice, QList<double>& worths, const Leeway& leeway)
+{
+    const double least = felt(*std::ranges::max_element(worths)) - leeway.most;
+    if (felt(worths.first()) >= least)
+        return;
+    qsizetype chosen = 0;
+    for (qsizetype i = 1; i < worths.size(); ++i)
+        if (felt(worths[i]) >= least && (chosen == 0 || worths[i] < worths[chosen]))
+            chosen = i;
+    choice.lines.move(chosen, 0);
+    worths.move(chosen, 0);
+    choice.reason = MoveChoice::Spared;
+}
+
+void stayAmong(MoveChoice& choice, QList<double>& worths, const Leeway& leeway)
+{
+    const qsizetype usual = std::ranges::max_element(worths) - worths.begin();
+    const int cost = choice.lines[usual].score.value - choice.lines.first().score.value;
+    if (std::abs(cost) <= leeway.most)
+        return;
+    choice.lines.move(usual, 0);
+    worths.move(usual, 0);
+    choice.reason = cost > 0 ? MoveChoice::Spared : MoveChoice::EnginesBest;
 }
 }
 
@@ -153,7 +220,8 @@ QString MoveChooser::bookMove(const Game& game, int variety) const
     return move ? QString::fromStdString(ruby::to_uci(move)) : QString();
 }
 
-MoveChoice MoveChooser::choose(const Game& game, const EngineReport& report, const Taste& taste, const QString& bookMove) const
+MoveChoice MoveChooser::choose(const Game& game, const EngineReport& report, const Taste& taste, const Leeway& leeway,
+                               const QString& bookMove) const
 {
     MoveChoice choice{report.lines};
     QList<EngineLine>& lines = choice.lines;
@@ -168,7 +236,6 @@ MoveChoice MoveChooser::choose(const Game& game, const EngineReport& report, con
 
     if (!bookMove.isEmpty()) {
         const qsizetype known = indexOf(bookMove, lines);
-        // A move the engine does not list is worth no more than the last one it does.
         if (lines.isEmpty() || worths.first() - (known < 0 ? worths.last() : worths[known]) <= BookLoss) {
             if (known < 0) {
                 lines << EngineLine{.moves = {bookMove}};
@@ -185,7 +252,6 @@ MoveChoice MoveChooser::choose(const Game& game, const EngineReport& report, con
     if (own > 0) {
         recommend(own, MoveChoice::HeldBack);
     } else if (!report.glance.isEmpty()) {
-        // Whoever sees tactics only as far as a first look goes by it wherever tactics decide what follows.
         const double least = worths.last(), unnoticed = worth(report.glance.last());
         for (qsizetype i = 0; i < lines.size(); ++i) {
             const qsizetype early = indexOf(lines[i].moves.first(), report.glance);
@@ -204,31 +270,41 @@ MoveChoice MoveChooser::choose(const Game& game, const EngineReport& report, con
             recommend(best, MoveChoice::ShortSighted);
     }
 
-    const EngineLine& top = lines.first();
-    if (top.score.mate)
+    const bool people = lines.first().likelihood.has_value();
+    if (people)
+        stayAmong(choice, worths, leeway);
+    else if (leeway.error > 0 || leeway.slip)
+        err(choice, worths, leeway);
+    else
+        spare(choice, worths, leeway);
+    if (lines.first().score.mate || choice.reason == MoveChoice::Slip)
         return choice;
-    const bool people = top.likelihood.has_value();
+
+    const EngineLine& top = lines.first();
     const bool winning = taste.simpleWins && top.score.value >= (people ? LikelyWin : Winning);
+    const auto position = taste.any() ? positionOf(game) : std::nullopt;
+    if (!position)
+        return choice;
+    const ruby::Personality personality = ruby::adapted(taste.personality, *position, m_knowledge->pawns);
+    const bool styled = personality != ruby::Personality{};
     double margin = 0;
     if (taste.explainable)
         margin = 20 + std::min(std::abs(worths.first()) / 20, 20.);
-    if (taste.style != Taste::NoStyle)
-        margin = std::max(margin, 30.);
+    if (styled)
+        margin = std::max(margin, StyleMargin);
     if (winning)
         margin = std::max(margin, std::clamp(worths.first() / 6, 40., 150.));
-    const auto position = margin > 0 ? positionOf(game) : std::nullopt;
-    if (!position)
-        return choice;
 
-    const Character first = characterOf(*position, top.moves, m_knowledge->pawns);
+    const QList<double> charms = charmsOf(*position, lines, personality, m_knowledge->pawns);
+    const Character first = characterOf(*position, top, personality, m_knowledge->pawns);
     qsizetype preferred = 0;
     double most = LeastGain;
     MoveChoice::Reason reason = choice.reason;
     for (qsizetype i = 1; i < lines.size(); ++i) {
-        if (std::abs(worths[i] - worths.first()) > margin || (people && top.score.value - lines[i].score.value > OutlookLoss))
+        if (std::abs(worths[i] - worths.first()) > margin || (people && std::abs(top.score.value - lines[i].score.value) > OutlookChange))
             continue;
-        const Character other = characterOf(*position, lines[i].moves, m_knowledge->pawns);
-        const double style = limited(appeal(other, taste.style) - appeal(first, taste.style), 30);
+        const Character other = characterOf(*position, lines[i], personality, m_knowledge->pawns);
+        const double style = limited(other.appeal - first.appeal + charms[i] - charms.first(), StyleMargin);
         double clarity = 0, safety = 0;
         if (taste.explainable)
             clarity = 12 * (other.recaptures - first.recaptures) + 10 * (other.castles - first.castles)
@@ -237,17 +313,15 @@ MoveChoice MoveChooser::choose(const Game& game, const EngineReport& report, con
                     - 4 * limited(other.forcing - first.forcing, 5) + limited((other.looks - first.looks) / 4., 10);
         if (winning)
             safety = (other.exchanged - first.exchanged) / 25. - 25 * (other.sacrifices - first.sacrifices)
-                   - 8 * limited(other.forcing - first.forcing, 6) + limited((other.solidity - first.solidity) / 2., 20);
-        const double gain = clarity + safety + style - std::max(0., worths.first() - worths[i]);
+                   - 8 * limited(other.forcing - first.forcing, 6) + limited((other.safety - first.safety) / 2., 20);
+        const double gain = clarity + safety + style - std::abs(worths.first() - worths[i]);
         if (gain <= most)
             continue;
         most = gain;
         preferred = i;
         reason = safety >= clarity && safety >= style ? MoveChoice::SimplerWin
                : clarity >= style                     ? MoveChoice::Clearer
-               : taste.style == Taste::Solid          ? MoveChoice::MoreSolid
-               : taste.style == Taste::Balanced       ? MoveChoice::BetterBalanced
-                                                      : MoveChoice::MoreAggressive;
+                                                      : MoveChoice::InStyle;
     }
     if (preferred > 0)
         recommend(preferred, reason);

@@ -55,7 +55,6 @@ Session::Session(QObject* parent) : QObject(parent)
         setState(Starting);
         m_activity.record(ActivityModel::System, tr("Screen capture interrupted"), tr("Trying again every second"));
     });
-    // Windows takes a while to close windows on a busy computer. Nothing should go on unseen until then.
     connect(qGuiApp, &QGuiApplication::aboutToQuit, this, &Session::stop);
     const auto screensChanged = [this] { refreshDisplay(DisplayInfo::resolve(m_config.value("display").toString())); };
     connect(qGuiApp, &QGuiApplication::screenAdded, this, screensChanged);
@@ -254,8 +253,6 @@ bool Session::whiteBelow(const Sighting& sighting) const
     return sighting.whiteBelow.value_or(sighting.reading.whiteBelow.value_or(true));
 }
 
-// Each side mostly stands in its own half, its pawns above all. The fewer pieces are left, the clearer that
-// has to be: in endings the sides change places.
 std::optional<bool> Session::apparentSide(const BoardReading& reading)
 {
     int pieces = 0, lean = 0;
@@ -332,7 +329,6 @@ void Session::receive(const DisplayInfo& display, const QList<BoardReading>& boa
     review();
 }
 
-// The engine reports only when the display changes, so anything still waiting is looked at again by timer.
 void Session::review()
 {
     const qint64 now = m_clock.elapsed();
@@ -362,7 +358,6 @@ void Session::review()
     emit observed();
 }
 
-// A position counts once it has held still for a moment, which hides pieces caught mid-animation.
 bool Session::settle(Sighting& sighting, qint64 now)
 {
     const auto& labels = sighting.reading.labels;

@@ -22,7 +22,6 @@ constexpr int centre_distance(Square s) {
 }
 constexpr bool is_light(Square s) { return (LightSquares & s) != 0; }
 
-// Win/draw table for king and pawn against king, with the pawn on files a to d moving up.
 class KpkTable {
  public:
   KpkTable() {
@@ -109,7 +108,6 @@ int non_pawn_value(const Position& pos, Color c) {
   return value;
 }
 
-// Rewards driving the bare king towards the edge with the winning king close by.
 Value mating_value(const Position& pos, Color strong) {
   const Square winner = pos.king_square(strong);
   const Square loser = pos.king_square(~strong);
@@ -211,7 +209,6 @@ std::optional<Value> evaluate_for(const Position& pos, Color strong) {
   return std::nullopt;
 }
 
-// A rook's pawn whose promotion square the bishop cannot control, with the king in time.
 bool wrong_bishop_draw(const Position& pos, Color strong) {
   const Bitboard pawns = pos.pieces(strong, Pawn);
   if (!pawns || ((pawns & ~FileABB) && (pawns & ~FileHBB))) return false;
@@ -221,7 +218,7 @@ bool wrong_bishop_draw(const Position& pos, Color strong) {
   return distance(pos.king_square(~strong), promotion) <= 1;
 }
 
-}  // namespace
+}
 
 bool kpk_is_win(Square strongKing, Square pawn, Square weakKing, bool strongToMove) {
   static const KpkTable table;
@@ -286,4 +283,4 @@ int scale(const Position& pos, Color strong) {
   return std::min(NormalScale, 40 + 6 * pawns);
 }
 
-}  // namespace ruby::endgame
+}

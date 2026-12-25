@@ -63,6 +63,7 @@ Window {
         height: root.box.height
         plane: root.board?.plane ?? Qt.matrix4x4()
         moves: root.moves
+        waited: Advisor.waited
     }
 
     Shape {
@@ -134,6 +135,8 @@ Window {
                     return qsTr("%1: %2").arg(Advisor.headline).arg(Advisor.detail)
                 case Advisor.AskSide: case Advisor.AskTurn:
                     return qsTr("%1 Choose in Ruby").arg(Advisor.headline)
+                case Advisor.Waiting:
+                    return qsTr("%1: %2 s").arg(Advisor.headline).arg(Math.ceil(Advisor.remaining))
                 }
                 return Advisor.headline
             }

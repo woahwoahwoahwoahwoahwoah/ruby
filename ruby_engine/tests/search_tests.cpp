@@ -29,7 +29,6 @@ SearchLimits node_limit(std::uint64_t nodes) {
   return limits;
 }
 
-// Plays both sides until the game ends and returns the number of plies, or -1 without a mate.
 int plies_to_mate(Search& search, const std::string& fen, std::uint64_t nodes) {
   Position pos = test::position(fen);
   search.clear();
@@ -41,7 +40,7 @@ int plies_to_mate(Search& search, const std::string& fen, std::uint64_t nodes) {
   return -1;
 }
 
-}  // namespace
+}
 
 TEST(search_finds_forced_mates) {
   struct Mate {
@@ -91,7 +90,6 @@ TEST(search_respects_limits) {
   }
   CHECK_EQ(search.run(pos, depth_limit(6)).depth, 6);
 
-  // Even the tightest limit leaves time for one iteration, which takes the free queen.
   const Position gift = test::position("rnb1kbnr/pppppppp/8/8/4q3/3P4/PPP1PPPP/RNBQKBNR w KQkq - 0 1");
   const SearchResult hurried = search.run(gift, node_limit(1));
   CHECK_EQ(to_uci(hurried.best), std::string("d3e4"));
@@ -128,12 +126,10 @@ TEST(search_respects_limits) {
 
 TEST(search_understands_draws) {
   Search search(4);
-  // The fifty-move counter running out, a lone minor piece, and a perpetual check a rook down.
   for (const char* fen : {"8/8/8/4k3/8/8/8/KQ6 w - - 99 80", "8/8/8/3k4/8/3K1N2/8/8 w - - 0 1",
                           "6k1/5p1p/8/8/8/2q5/r4PPP/3Q2K1 w - - 0 1"})
     CHECK_IN(std::abs(search.run(test::position(fen), depth_limit(12)).score) <= 1, fen);
 
-  // The stronger side must not walk into a third repetition.
   Position pos = test::position("6k1/5ppp/8/8/8/8/5PPP/1Q4K1 w - - 10 40");
   for (const char* text : {"b1b7", "g8f8", "b7b1", "f8g8", "b1b7", "g8f8"}) pos.make(parse_uci(pos, text));
   search.clear();
@@ -185,7 +181,6 @@ TEST(search_reports_the_answer_last) {
     };
     test::visit_random_positions(6, 12, [&](const Position& pos) {
       if (LegalMoves(pos).size() == 0) return;
-      // An odd number of nodes ends the search in the middle of an iteration.
       const SearchResult result = search.run(pos, node_limit(4321));
       CHECK_EQ_IN(to_uci(line.front()), to_uci(result.best), to_fen(pos));
       CHECK_IN(line == result.pv, to_fen(pos));
@@ -236,13 +231,12 @@ TEST(search_plays_at_a_rating) {
   const auto choices = [&pos](int rating) {
     Search search(4);
     search.settings.rating = rating;
-    search.seed(5);
     std::vector<std::string> moves;
-    for (int i = 0; i < 40; ++i) {
+    for (std::uint64_t game = 1; game <= 40; ++game) {
+      search.seed(game);
       search.clear();
       const SearchResult result = search.run(pos, {});
       CHECK(pos.is_legal(result.best));
-      // A first look at every move is always finished.
       CHECK_IN(result.nodes < handicap_for(rating).nodes + 100, std::to_string(result.nodes));
       moves.push_back(to_uci(result.best));
     }
@@ -253,8 +247,24 @@ TEST(search_plays_at_a_rating) {
   CHECK(weak == choices(LowestRating));
 }
 
+TEST(search_shows_the_move_it_plays) {
+  Search search(4);
+  search.settings.multiPv = 2;
+  search.settings.rating = LowestRating;
+  search.settings.humanization = humanization_of(Humanness::Strong);
+  search.settings.personality = personality_of(Style::Creative);
+  std::vector<Move> shown(3);
+  search.onInfo = [&](const SearchInfo& info) { shown[std::size_t(info.multiPv)] = info.pv->front(); };
+  const Position pos = test::position("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3");
+  for (std::uint64_t game = 1; game <= 60; ++game) {
+    search.seed(game);
+    const Move best = search.run(pos, {}).best;
+    CHECK_IN(best == shown[1] || best == shown[2], to_uci(best));
+    CHECK(shown[1] != shown[2]);
+  }
+}
+
 TEST(search_overlooks_what_lies_beyond_its_vision) {
-  // What is found with one limit must not be remembered with another.
   const Position pos = test::position("r5rk/5p1p/5R2/4B3/8/8/7P/7K w - - 0 1");
   Search search(8);
   CHECK_EQ(search.run(pos, depth_limit(10)).score, mate_in(5));
@@ -287,8 +297,6 @@ TEST(hash_table_keeps_entries_intact) {
   table.clear();
   CHECK(!table.probe(probe).hit);
 
-  // Threads hammer a small set of clusters. A 16-bit check lets a few foreign entries through,
-  // so only the rate is tested.
   std::atomic<int> hits{0};
   std::atomic<int> wrong{0};
   std::vector<std::thread> threads;
@@ -315,7 +323,6 @@ TEST(hash_table_keeps_entries_intact) {
   CHECK_IN(wrong < hits / 1000, std::to_string(wrong) + " of " + std::to_string(hits));
 }
 
-// A game at three minutes plus two seconds whose moves cost extra time outside the engine.
 struct DelayedGame {
   TimeManager clock;
   SearchLimits limits;
@@ -327,7 +334,6 @@ struct DelayedGame {
     limits.increment[White] = 2000;
   }
 
-  // Returns what is left on the clock once the move has arrived.
   std::int64_t move(std::int64_t delay) {
     clock.start(limits, White, ply, 20, false);
     const std::int64_t spent = std::min(clock.maximum(), 3 * clock.optimum() / 2);
@@ -339,7 +345,6 @@ struct DelayedGame {
     return left;
   }
 
-  // Time planned for the next move relative to an engine that has seen no delays.
   double caution() const {
     TimeManager experienced = clock;
     TimeManager fresh;
@@ -363,14 +368,12 @@ TEST(clock_learns_delays_outside_the_engine) {
   for (int i = 0; i < 8; ++i) slowing.move(900);
   CHECK_IN(slowing.caution() < 0.9, std::to_string(slowing.caution()));
 
-  // A single long interruption hardly matters a few moves later.
   DelayedGame interrupted;
   for (int i = 0; i < 10; ++i) interrupted.move(5);
   interrupted.move(40000);
   for (int i = 0; i < 5; ++i) interrupted.move(5);
   CHECK_IN(interrupted.caution() > 0.9, std::to_string(interrupted.caution()));
 
-  // A new time control and a clock that lost more than the time that passed are no delays.
   DelayedGame odd;
   for (int i = 0; i < 5; ++i) odd.move(5);
   odd.limits.time[White] += 60000;

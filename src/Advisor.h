@@ -6,12 +6,11 @@
 class QJSEngine;
 class QQmlEngine;
 
-// Has the chosen chess engine work on the position of the current board and offers its best moves for display.
-// Moves are only offered while the board is seen to hold the very position they were calculated for.
 class Advisor : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
+    Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
     Q_PROPERTY(State state READ state NOTIFY changed)
     Q_PROPERTY(QString headline READ headline NOTIFY changed)
     Q_PROPERTY(QString detail READ detail NOTIFY changed)
@@ -23,19 +22,43 @@ class Advisor : public QObject {
     Q_PROPERTY(QString model READ model NOTIFY modelChanged)
     Q_PROPERTY(QVariantList moves READ moves NOTIFY movesChanged)
     Q_PROPERTY(QVariantMap statistics READ statistics NOTIFY movesChanged)
+    Q_PROPERTY(double delay READ delay NOTIFY ticked)
+    Q_PROPERTY(double remaining READ remaining NOTIFY ticked)
+    Q_PROPERTY(double waited READ waited NOTIFY ticked)
+    Q_PROPERTY(double recommendedDelay READ recommendedDelay NOTIFY ticked)
+    Q_PROPERTY(double usualDelay READ usualDelay NOTIFY ticked)
+    Q_PROPERTY(QStringList moods READ moods NOTIFY personaChanged)
     Q_PROPERTY(QVariantMap config READ config WRITE setConfig NOTIFY configChanged)
     Q_PROPERTY(int processors READ processors CONSTANT)
     Q_PROPERTY(int usualThreads READ usualThreads CONSTANT)
     Q_PROPERTY(int usualHash READ usualHash CONSTANT)
 public:
-    enum State { Off, Idle, NoBoard, Reading, Unclear, AskSide, AskTurn, Thinking, Showing, Over, Failed };
+    enum State { Off, Idle, NoBoard, Reading, Unclear, AskSide, AskTurn, Thinking, Waiting, Showing, Over, Failed };
     Q_ENUM(State)
     enum Side { Unknown, White, Black };
     Q_ENUM(Side)
     enum Engine { RubyEngine = int(EngineKind::Ruby), Stockfish = int(EngineKind::Stockfish), Maia = int(EngineKind::Maia) };
     Q_ENUM(Engine)
-    enum Style { NoStyle = Taste::NoStyle, Solid = Taste::Solid, Balanced = Taste::Balanced, Aggressive = Taste::Aggressive };
+    enum Style {
+        NoStyle = int(ruby::Style::None), Solid = int(ruby::Style::Solid), Balanced = int(ruby::Style::Balanced),
+        Aggressive = int(ruby::Style::Aggressive), Tactical = int(ruby::Style::Tactical),
+        Positional = int(ruby::Style::Positional), Defensive = int(ruby::Style::Defensive),
+        Creative = int(ruby::Style::Creative), Universal = int(ruby::Style::Universal), Endgame = int(ruby::Style::Endgame),
+        Attacking = int(ruby::Style::Attacking), Counterattacking = int(ruby::Style::Counterattacking),
+        Practical = int(ruby::Style::Practical)
+    };
     Q_ENUM(Style)
+    enum class Humanness { Off, Minimal, Subtle, Natural, Moderate, Strong, Custom };
+    Q_ENUM(Humanness)
+    enum class Level { Off, Low, Moderate, High, Custom };
+    Q_ENUM(Level)
+    enum class Pace {
+        Instant = MoveTiming::Instant, Fast = MoveTiming::Fast, Natural = MoveTiming::Natural, Deliberate = MoveTiming::Deliberate,
+        Slow = MoveTiming::Slow
+    };
+    Q_ENUM(Pace)
+    enum class Display { Delayed = MoveTiming::Delayed, Immediate = MoveTiming::Immediate };
+    Q_ENUM(Display)
 
     explicit Advisor(Session* session, QObject* parent = nullptr);
     ~Advisor() override;
@@ -45,30 +68,39 @@ public:
     QString headline() const { return m_told.headline; }
     QString detail() const { return m_told.detail; }
     int board() const { return m_told.board; }
-    // The side at the bottom of the board, and the side to move.
     Side side() const { return m_told.side; }
     Side turn() const;
     QString fen() const;
     QString engine() const { return m_traits.name; }
-    // The Maia-3 model that is loaded, and what it runs on. Empty for the other engines.
     QString model() const { return m_model; }
     QVariantList moves() const { return m_seen && state() == Showing ? m_moves : QVariantList(); }
-    QVariantMap statistics() const { return state() == Showing ? m_statistics : QVariantMap(); }
+    QVariantMap statistics() const { return state() == Waiting || state() == Showing ? m_statistics : QVariantMap(); }
+    double delay() const { return m_delay; }
+    double remaining() const { return std::max(0., m_delay - waited()); }
+    double waited() const;
+    double recommendedDelay() const { return ::recommendedDelay(m_employed, m_settings, m_calculation); }
+    double usualDelay() const { return ::usualDelay(m_employed, m_settings, m_calculation); }
+    Q_INVOKABLE int match() const { return state() >= AskTurn && state() < Over ? m_match : m_match + 1; }
+    QStringList moods() const;
     QVariantMap config() const { return m_config; }
     void setConfig(const QVariantMap& config);
     int processors() const { return ::processors(); }
     int usualThreads() const { return ::usualThreads(); }
     int usualHash() const { return ::usualHash(); }
 
-    // What the settings can offer for an engine.
     Q_INVOKABLE static QVariantMap traitsOf(int engine);
+    Q_INVOKABLE static QVariantMap profileOf(int style);
+    Q_INVOKABLE static QVariantMap habitsOf(int humanness);
     Q_INVOKABLE void chooseSide(Advisor::Side side);
     Q_INVOKABLE void chooseTurn(Advisor::Side side);
     Q_INVOKABLE void retry();
+    Q_INVOKABLE void showNow();
 
 signals:
     void changed();
     void movesChanged();
+    void ticked();
+    void personaChanged();
     void configChanged();
     void modelChanged();
 
@@ -89,11 +121,16 @@ private:
     void begin(const Session::Focus& seen);
     void adopt(const Session::Focus& seen);
     void leave();
+    void meet(int match);
     void advise();
     void analyze();
+    void schedule();
+    void tick();
+    bool hidden() const { return m_counting && m_settings.timing.display == MoveTiming::Delayed; }
     void halt();
     void receive(const EngineReport& report);
     void hear(const QString& remark);
+    void tally();
     void present();
     void record();
     QString scoreOf(const EngineLine& line) const;
@@ -126,6 +163,10 @@ private:
     int m_wanted = 3;
 
     GameTracker m_tracker;
+    int m_matchesBefore = 0;
+    int m_match = 0;
+    Persona m_persona;
+    Moment m_moment;
     std::optional<bool> m_fixedSide;
     int m_board = 0;
     QElapsedTimer m_clock;
@@ -145,6 +186,15 @@ private:
     QString m_bookMove;
     EngineReport m_report;
     MoveChoice m_choice;
+    bool m_recorded = false;
+
+    QTimer m_tick;
+    qint64 m_arrived = 0;
+    double m_delay = 0;
+    QHash<QString, double> m_delays;
+    bool m_counting = false;
+    qint64 m_asked = -1;
+    double m_calculation = 0;
 
     Told m_told;
     QVariantList m_moves;

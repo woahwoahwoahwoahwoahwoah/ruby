@@ -44,8 +44,6 @@ public:
     enum Orientation { Automatic, WhiteBelow, BlackBelow };
     Q_ENUM(Orientation)
 
-    // The current board as it was last seen. true stands for White at the bottom: fixedSide is what the user
-    // has set, apparentSide what the pieces show, and shownSide what Ruby displays.
     struct Focus {
         int board = 0;
         BoardReading reading;
@@ -56,7 +54,6 @@ public:
         bool shownSide = true;
     };
 
-    // The pieces of a board that are holding still, and which side is at the bottom, if that is known.
     struct Lineup {
         std::array<char, 64> labels{};
         std::array<QPolygon, 64> outlines;
@@ -96,7 +93,6 @@ public:
     ActivityModel* activity() { return &m_activity; }
     Focus focus() const;
     Lineup lineup(int board) const;
-    // Settles which side is at the bottom of a board until another game shows on it.
     void setSide(int board, bool whiteBelow);
     void forgetSides();
 

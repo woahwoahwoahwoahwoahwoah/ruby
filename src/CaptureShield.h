@@ -3,7 +3,6 @@
 #include <QQuickWindow>
 #include <QtQml/qqmlregistration.h>
 
-// Asks Windows to leave one window out of everything that captures the screen.
 class CaptureShield : public QObject {
     Q_OBJECT
     QML_ELEMENT

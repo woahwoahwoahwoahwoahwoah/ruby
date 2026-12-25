@@ -1,6 +1,5 @@
 import QtQuick
 
-// One advised move with what the engine says for it and how it expects the game to go on.
 Item {
     id: root
 

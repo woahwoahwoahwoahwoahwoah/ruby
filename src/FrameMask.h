@@ -4,7 +4,6 @@
 #include <QQuickWindow>
 #include <QtQml/qqmlregistration.h>
 
-// Cuts an opening out of a window, so nothing of that window lies over what is behind it.
 class FrameMask : public QObject {
     Q_OBJECT
     QML_ELEMENT

@@ -17,7 +17,6 @@ constexpr int LossesPerMinute = 3;
 constexpr int AttemptsPerTask = 2;
 constexpr qint64 LongestLine = 1 << 20;
 
-// Windows ends whatever is in this job together with Ruby, even if Ruby itself is ended by force.
 void tieToThisProcess(qint64 process)
 {
     static const HANDLE job = [] {
@@ -252,7 +251,6 @@ void UciEngine::handle(const QString& line)
         if (line.startsWith(u"bestmove")) {
             finish(line);
         } else if (const auto parsed = EngineLine::parse(line)) {
-            // Candidates arrive in sets, best first. Only a whole set is worth showing.
             if (parsed->rank == 1)
                 m_block.clear();
             if (parsed->rank != m_block.size() + 1)
@@ -280,7 +278,6 @@ void UciEngine::handle(const QString& line)
     }
 }
 
-// Sets the options that differ from what the engine was told last. Returns whether there were any.
 bool UciEngine::tell(const EngineOptions& options)
 {
     bool news = false;
@@ -311,9 +308,10 @@ void UciEngine::next()
     ++m_attempts;
     m_block.clear();
     m_report = {.task = m_task->id};
-    const int time = m_task->seconds > 0 ? m_task->seconds * 1000 : Unlimited;
+    const int time = m_task->seconds > 0 ? int(m_task->seconds * 1000) : Unlimited;
     send(u"position "_s + m_task->position);
     send(u"go movetime %1"_s.arg(time) + (m_task->depth > 0 ? u" depth %1"_s.arg(m_task->depth) : QString()));
+    m_told.remove(u"Seed"_s);
     enter(Searching, time < Unlimited ? time + SearchPatience : 0);
 }
 

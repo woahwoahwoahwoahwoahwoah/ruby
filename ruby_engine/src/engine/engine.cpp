@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <limits>
 
 #include "chess/notation.hpp"
 
@@ -16,7 +17,7 @@ bool same_name(std::string_view a, std::string_view b) {
   });
 }
 
-}  // namespace
+}
 
 Engine::Engine(std::filesystem::path home) : home_(std::move(home)) { register_options(); }
 
@@ -110,11 +111,38 @@ void Engine::register_options() {
     limit_strength();
     return true;
   });
-  choice("Playing Style", int(search_.settings.style), {"Solid", "Balanced", "Aggressive"},
-         [this](int value, std::string&) {
-           search_.settings.style = Style(value);
-           return true;
+
+  const auto characterise = [this] {
+    search_.settings.personality = adjusted(personality_of(style_), traitChanges_);
+    search_.settings.humanization = adjusted(humanization_of(humanness_), habitChanges_);
+    return true;
+  };
+  choice("Playing Style", int(style_), {StyleNames.begin(), StyleNames.end()},
+         [this, characterise](int value, std::string&) {
+           style_ = Style(value);
+           return characterise();
          });
+  for (std::size_t i = 0; i < Traits.size(); ++i)
+    spin(std::string(Traits[i].name), 0, -200, 200, [this, characterise, i](int value, std::string&) {
+      traitChanges_[i] = value;
+      return characterise();
+    });
+  choice("Humanization", int(humanness_), {HumannessNames.begin(), HumannessNames.end()},
+         [this, characterise](int value, std::string&) {
+           humanness_ = Humanness(value);
+           return characterise();
+         });
+  for (std::size_t i = 0; i < Habits.size(); ++i)
+    spin(std::string(Habits[i].name), 0, -Habits[i].most, Habits[i].most,
+         [this, characterise, i](int value, std::string&) {
+           habitChanges_[i] = value;
+           return characterise();
+         });
+  spin("Personality Seed", 0, 0, std::numeric_limits<int>::max(), [this](int value, std::string&) {
+    search_.seed(std::uint64_t(value));
+    return true;
+  });
+
   spin("Tactical Vision", search_.settings.tacticalVision, 0, 50, [this](int value, std::string&) {
     search_.settings.tacticalVision = value;
     return true;
@@ -294,4 +322,4 @@ void Engine::wait() {
 
 Value Engine::static_evaluation() const { return search_.static_evaluation(position_); }
 
-}  // namespace ruby
+}

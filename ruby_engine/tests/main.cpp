@@ -20,7 +20,7 @@ void report_failure(const char* file, int line, const std::string& message) {
   if (failures <= 50) std::printf("  FAILED %s:%d: %s\n", file, line, message.c_str());
 }
 
-}  // namespace ruby::test
+}
 
 int main(int argc, char** argv) {
   using namespace ruby::test;

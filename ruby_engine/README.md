@@ -44,7 +44,11 @@ standard `go` parameter. `d`, `eval`, `bench [depth]` and `go perft N` are extra
 | `Book Variety` | 50 | 0 always plays the main move, 100 follows the book weights |
 | `UCI_LimitStrength` | false | Play at the rating given by `UCI_Elo` instead of at full strength |
 | `UCI_Elo` | 1500 | Rating to play at, 1000 to 3000 |
-| `Playing Style` | Balanced | `Solid`, `Balanced` or `Aggressive` |
+| `Playing Style` | None | One of twelve styles, or `None` for the plain evaluation |
+| `King Attack` and ten more | 0 | Changes to the parts of the style, -200 to 200 |
+| `Humanization` | Off | `Minimal`, `Subtle`, `Natural`, `Moderate` or `Strong` |
+| `Move Imperfection` and nine more | 0 | Changes to the habits it consists of, -100 to 100 |
+| `Personality Seed` | 0 | Repeats what is left to chance, 0 for something new in every game |
 | `Tactical Vision` | 0 | Full moves up to which captures, checks and sacrifices are seen, 0 for no limit |
 | `SyzygyPath` | `<empty>` | Tablebase directories, separated by `;` (`:` outside Windows) |
 | `SyzygyProbeDepth` | 1 | Least depth at which the largest tables are probed |
@@ -55,7 +59,7 @@ standard `go` parameter. `d`, `eval`, `bench [depth]` and `go perft N` are extra
 Missing or damaged books, networks and tablebases never stop the engine. It reports them in an
 `info string` and plays on without them; a damaged tablebase is skipped once it is needed.
 
-### Below full strength, with a style, short-sighted
+### Below full strength, with a style, human, short-sighted
 
 **Rating.** `UCI_LimitStrength` holds the engine back in two ways. It looks at only so many positions
 per move, from 60 at a rating of 1000 to 250,000 at 3000, and it misjudges each of its four best
@@ -63,11 +67,50 @@ moves by a random amount before it takes the one that looks best, by some 300 ce
 by 4 at 3000. The steps in between were measured in matches against Stockfish 19 at the same
 `UCI_Elo`. A rated search uses one thread, and limits given with `go` still apply.
 
-**Style.** `Solid` counts dangers to its own king and gaps in its cover for more than they are worth
-and prefers pieces to come off, `Aggressive` counts attacks on the other king, active pieces and
-pieces left on the board for more and its own king's safety for less. `Balanced` is the plain
-evaluation, at which the engine is strongest. The style applies to the side to move; the reported
-score leaves it out.
+**Style.** A style is a set of eleven parts, and the options with their names are added to it. Eight
+of them weigh terms of the evaluation more or less than they are worth, in favour of the engine's own
+side: `King Attack`, `King Safety`, `Piece Activity`, `Pawn Structure`, `Prophylaxis`, `Complexity`,
+`Sacrifices` and `Endgame Play`. `Originality` and `Practical Pressure` are about the move itself:
+the first prefers moves that do not suggest themselves, the second those that leave the opponent few
+good answers, both by 30 centipawns at most. `Adaptability` lets the position shift all the others.
+Without a style the engine is strongest. The reported score leaves the style out.
+
+| Style | Attack | Safety | Activity | Structure | Prophylaxis | Complexity | Sacrifices | Endgames | Further |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `Balanced` | 25 | 25 | 25 | 20 | 10 | | | | |
+| `Aggressive` | 45 | -25 | 70 | | | 20 | 20 | | |
+| `Solid` | -30 | 60 | -15 | 30 | 15 | -20 | -30 | | |
+| `Tactical` | 20 | | 60 | -10 | | 70 | 30 | -20 | Pressure 50 |
+| `Positional` | -10 | 20 | 20 | 80 | 50 | -10 | -20 | 20 | |
+| `Defensive` | -50 | 70 | -20 | 25 | 65 | -35 | -40 | | |
+| `Creative` | 10 | | 25 | -10 | | 30 | 20 | | Originality 80, pressure 10 |
+| `Universal` | | | | | | | | | Adaptability 100 |
+| `Endgame Specialist` | -30 | | | 40 | 10 | -60 | -20 | 90 | |
+| `Attacking` | 80 | -10 | 35 | | | 35 | 35 | -20 | Pressure 15 |
+| `Counterattacking` | 20 | 50 | 10 | | -35 | 35 | | | Pressure 20, adaptability 40 |
+| `Practical` | 10 | 15 | 25 | | 10 | 20 | | | Pressure 90, adaptability 30 |
+
+**Humanization.** Ten habits make the engine play less like a machine, and `Humanization` sets all of
+them at once. Again the options with their names are added.
+
+| Habit | What it does |
+| --- | --- |
+| `Move Imperfection` | Compares the best moves roughly, the better it plays the less so |
+| `Thinking Time Variation` | Spends more of its time, or at a rating more nodes, on hard positions and less on easy ones |
+| `Consistency` | Below 100 the form drifts during a game, and with it the nodes and the exactness |
+| `Risk Tolerance` | Shifts the style towards sharp positions above 50 and clear ones below |
+| `Mistake Frequency` | Plays an inaccuracy on so many of a hundred moves, at most 25 |
+| `Blunder Prevention` | Limits what a move may cost by all of this, to 40 centipawns at 100 and more at lower ratings. 0 allows anything. |
+| `Opening Familiarity` | Plays openings with more nodes and more exactly |
+| `Endgame Precision` | Plays endgames better above 50 and worse below |
+| `Tactical Awareness` | Leaves the habits out where there is much to calculate or one move stands out |
+| `Performance Variation` | Plays some kinds of positions better than others, new ones in every game |
+
+Chance decides about form, inaccuracies and errors, and everything about it follows from
+`Personality Seed` and the position. With the same seed the engine errs in the same way again. With
+`UCI_LimitStrength` the engine looks at more nodes to make up for what its style and its habits cost,
+so that the rating keeps its meaning. At full strength they cost what they cost. How much that is has
+been [measured](#measurements).
 
 **Tactical vision.** Beyond the given number of moves the search overlooks captures, checks and
 sacrifices, except for taking back, while quiet play is searched as deep as ever. Depth and vision
@@ -176,19 +219,50 @@ Held back by `UCI_LimitStrength`, with one thread and no clock, Stockfish report
 | 2700 | 2700 | 100 | 40, 25, 35 | +17 (−38 to +73) |
 | 3000 | 3000 | 60 | 13, 28, 19 | −35 (−96 to +24) |
 
-Styles and tactical vision against the plain engine, 15,000 nodes per move:
+At a rating, styles and human habits are meant to change how the engine plays and not how well. These
+are Elo differences, with 95% intervals, against the engine without them at the same rating, in 400
+games each at 1500 and 2100, 300 at 2400 and 200 at 2700:
+
+| Setting | 1500 | 2100 | 2400 | 2700 |
+| --- | --- | --- | --- | --- |
+| Humanization `Natural` | −7 (−41 to +27) | +9 (−23 to +41) | +30 (−6 to +67) | |
+| Humanization `Strong` | +16 (−18 to +50) | 0 (−35 to +35) | +20 (−19 to +59) | −10 (−50 to +28) |
+| Style `Solid` | +17 (−16 to +51) | 0 (−30 to +30) | | |
+| Style `Tactical` | +11 (−20 to +43) | +19 (−13 to +51) | | |
+| Style `Attacking` | +18 (−17 to +54) | +17 (−16 to +51) | | |
+
+At full strength nothing makes up for them. Against the plain engine, 4,000 nodes per move and 400
+games each:
+
+| Setting | Elo difference, 95% interval | In its games, compared with its opponent |
+| --- | --- | --- |
+| Style `Balanced` | −23 (−54 to +8) | A safer king and more pressure on the other one |
+| Style `Aggressive` | −29 (−61 to +4) | More active pieces, weaker pawns, further behind in material |
+| Style `Solid` | −28 (−60 to +4) | Better pawns and a safer king, less active pieces |
+| Style `Tactical` | −78 (−113 to −44) | More active pieces, weaker pawns, further behind in material |
+| Style `Positional` | −14 (−42 to +14) | Much better pawns, less behind in material |
+| Style `Defensive` | −60 (−90 to −30) | More retreats, fewer sacrifices and checks, better pawns |
+| Style `Creative` | −80 (−111 to −51) | More sacrifices, and moves that are 43% less obvious |
+| Style `Universal` | −43 (−73 to −14) | A safer king and more pressure on the other one |
+| Style `Endgame Specialist` | −24 (−55 to +6) | Better pawns, and queens off by move 30 in 68% of the games, with the other styles in 47% |
+| Style `Attacking` | −81 (−114 to −50) | More pressure on the other king, more sacrifices, furthest behind in material |
+| Style `Counterattacking` | −34 (−67 to −1) | A much safer king and yet more pressure on the other one |
+| Style `Practical` | −61 (−93 to −31) | Replies that are 39% harder to find, further behind in material |
+| Humanization `Minimal` | −45 (−76 to −14) | |
+| Humanization `Natural` | −194 (−229 to −163) | |
+| Humanization `Strong` | −433 (−496 to −386) | |
+
+The last column goes by the terms of the engine's own evaluation from move 5 to 30 and names only
+what differed by more than its 95% margin. How obvious moves and replies are comes from five moves in
+each of 727 positions.
+
+Tactical vision against the plain engine, 15,000 nodes per move:
 
 | Setting | Games | Won, drawn, lost | Elo difference, 95% interval |
 | --- | --- | --- | --- |
-| `Solid` | 200 | 53, 70, 77 | −42 (−81 to −4) |
-| `Aggressive` | 200 | 69, 32, 99 | −53 (−95 to −12) |
 | `Tactical Vision` 5 | 100 | 12, 33, 55 | −160 (−215 to −111) |
 | `Tactical Vision` 3 | 100 | 1, 4, 95 | −604 (−979 to −489) |
 | `Tactical Vision` 2 | 100 | 0, 0, 100 | |
-
-Per position from move 8 to 35, the aggressive side had 15% (2% to 27%) more pieces bearing on the
-other king than its opponent, and 8% (2% to 13%) fewer pawns in front of its own. The solid side had
-10% (5% to 14%) more of these.
 
 | Speed and tactics | Result |
 | --- | --- |
@@ -209,9 +283,9 @@ What these numbers do not show:
   of up to four pieces, and 392 endings played against it with these tables ended as they should.
   Larger tables, and with them wins too long for the fifty-move rule, are untested.
 - The protocol has been tested with scripts and the match runner, not with a graphical interface.
-- Which of the two causes a deviation such as the one at 1950 is open. Stockfish picks its move at a
-  whole number of plies, so its levels probably do not rise evenly either.
-- How the styles do against people, or in longer searches, has not been measured.
+- Stockfish picks its move at a whole number of plies, so its levels rise in steps of about 100 Elo.
+  1950 lies just below such a step, which explains most of the deviation there.
+- How styles and habits do against people, or in longer searches, has not been measured.
 - Everything was built and run on Windows only. The code for Linux and macOS is untested.
 
 ## Tuning and training
@@ -241,7 +315,7 @@ games, networks or evaluations of other engines.
 | Path | Contents |
 | --- | --- |
 | `src/chess` | Board, Zobrist hashing, move generation and validation, FEN and move notation |
-| `src/engine` | Search, move ordering, hash table, clock, handcrafted evaluation, engine interface |
+| `src/engine` | Search, move ordering, hash table, clock, handcrafted evaluation, styles and habits, engine interface |
 | `src/neural` | Network format, inference and incremental accumulators |
 | `src/endgame` | Endgame knowledge and Syzygy probing |
 | `src/opening` | Polyglot book |

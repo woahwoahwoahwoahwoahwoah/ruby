@@ -11,7 +11,6 @@
 
 namespace ruby {
 
-// Material counts packed as one nibble per piece code.
 using Material = std::uint64_t;
 constexpr Material material_unit(Piece p) { return Material(1) << (4 * p); }
 constexpr int material_count(Material m, Piece p) { return int((m >> (4 * p)) & 15); }
@@ -126,9 +125,7 @@ class Position {
   void make_null();
   void unmake_null();
 
-  // Makes room for the given number of further plies; making moves beyond it reallocates.
   void reserve(int plies);
-  // Drops states no draw rule can reach any more.
   void trim_history();
 
   bool is_consistent() const;
@@ -156,4 +153,4 @@ class Position {
 
 inline constexpr int SeeValue[PieceTypeNb] = {0, 100, 325, 335, 500, 975, 0};
 
-}  // namespace ruby
+}

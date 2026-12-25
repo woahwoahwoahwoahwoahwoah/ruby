@@ -1,8 +1,6 @@
 cmake_minimum_required(VERSION 3.26)
 project(maia LANGUAGES CXX)
 
-# Plays with the published Maia-3 models. A program of its own, spoken to over UCI.
-
 set(MAIA_RUNTIME_DIR "" CACHE PATH "The unpacked package Microsoft.ML.OnnxRuntime.DirectML")
 set(MAIA_DIRECTML_DIR "" CACHE PATH "The unpacked package Microsoft.AI.DirectML")
 set(MAIA_MODELS_DIR "" CACHE PATH "The folder with the published models")
@@ -29,7 +27,6 @@ add_executable(maia src/main.cpp)
 target_link_libraries(maia PRIVATE maia_core)
 set(targets maia_core maia)
 
-# What the program needs beside it, and an archive of its source code to pass on with it, as its license asks.
 set(beside "$<TARGET_FILE_DIR:maia>")
 add_custom_command(TARGET maia POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${beside}/models"

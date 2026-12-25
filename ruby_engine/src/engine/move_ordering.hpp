@@ -9,7 +9,6 @@
 
 namespace ruby {
 
-// Bounded counter that decays towards its new evidence, so old results fade out.
 template <int Limit>
 class HistoryEntry {
  public:
@@ -50,8 +49,6 @@ struct Histories {
 
 using ContinuationSet = std::array<const PieceToHistory*, 6>;
 
-// Yields legal moves in the order most likely to cause an early cutoff.
-// The hash move, killers and countermove must be legal or Move::none().
 class MovePicker {
  public:
   struct Refutations {
@@ -59,13 +56,10 @@ class MovePicker {
     Move counter;
   };
 
-  // Main search.
   MovePicker(const Position& pos, const Histories& histories, const ContinuationSet& continuation,
              Move ttMove, const Refutations& refutations, int depth);
-  // Quiescence search: noisy moves, or every evasion when in check.
   MovePicker(const Position& pos, const Histories& histories, const ContinuationSet& continuation,
              Move ttMove);
-  // ProbCut: noisy moves winning at least the threshold.
   MovePicker(const Position& pos, const Histories& histories, Move ttMove, int threshold);
 
   Move next();
@@ -105,4 +99,4 @@ class MovePicker {
   ScoredMove moves_[MaxMoves];
 };
 
-}  // namespace ruby
+}

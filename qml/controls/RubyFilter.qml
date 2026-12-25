@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-Row {
+Flow {
     id: root
 
     required property var options

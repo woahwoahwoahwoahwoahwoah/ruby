@@ -42,7 +42,6 @@ QtObject {
     readonly property int cut: 7
     readonly property int controlHeight: 32
 
-    // An animation in any window makes all of them redraw, the overlays included, so none runs unseen.
     property bool watched: true
     readonly property bool still: Preferences.reduceMotion || !watched
     readonly property int quick: still ? 0 : 110

@@ -154,7 +154,6 @@ void add_gradient(const Dataset& data, const Sample& s, const Parameters& p, con
   const double slope = 2 * (predicted - objective.target(s)) * predicted * (1 - predicted) * objective.k;
   const double mgSlope = slope * s.phase / PhaseMax;
   const double egSlope = slope * f.egWeight;
-  // When the initiative term cancels the endgame score, small changes to it have no effect.
   const double egBaseSlope = f.initiativeActive ? egSlope : 0;
 
   const Term* term = &data.terms[s.firstTerm];
@@ -256,9 +255,9 @@ void write_header(const std::string& path, const Parameters& p) {
     for (std::size_t i = 0; i < count; ++i) values.push_back(rounded(at++));
     return values;
   };
-  out << "#pragma once\n\n#include \"engine/evaluation.hpp\"\n\n// Written by ruby_tune.\n\nnamespace ruby {\n\n"
+  out << "#pragma once\n\n#include \"engine/evaluation.hpp\"\n\nnamespace ruby {\n\n"
          "namespace weights_detail {\n\nconstexpr Score S(int mg, int eg) { return Score(mg, eg); }\n\n"
-         "// clang-format off\ninline constexpr ScoreWeights Scores = {\n";
+         "inline constexpr ScoreWeights Scores = {\n";
 #define RUBY_FIELD(name, dims) \
   out << format_field(#name, #dims, scores(sizeof(ScoreWeights::name) / sizeof(Score)));
   RUBY_SCORE_WEIGHTS(RUBY_FIELD)
@@ -273,14 +272,14 @@ void write_header(const std::string& path, const Parameters& p) {
   out << format_field(#name, #dims, integers(sizeof(InitiativeWeights::name) / sizeof(int)));
   RUBY_INITIATIVE_WEIGHTS(RUBY_FIELD)
 #undef RUBY_FIELD
-  out << "};\n// clang-format on\n\n}  // namespace weights_detail\n\n"
+  out << "};\n\n}\n\n"
          "inline constexpr const ScoreWeights& DefaultScoreWeights = weights_detail::Scores;\n"
          "inline constexpr const DangerWeights& DefaultDangerWeights = weights_detail::Dangers;\n"
          "inline constexpr const InitiativeWeights& DefaultInitiativeWeights = weights_detail::Initiatives;\n\n"
-         "}  // namespace ruby\n";
+         "}\n";
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
   if (argc < 3) {
@@ -298,7 +297,6 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "no usable positions in %s\n", argv[1]);
     return 1;
   }
-  // Neighbouring records come from the same game, so whole blocks are held out.
   std::vector<std::uint32_t> training;
   std::vector<std::uint32_t> held;
   for (std::uint32_t i = 0; i < data.samples.size(); ++i) (i / 2000 % 10 == 9 ? held : training).push_back(i);

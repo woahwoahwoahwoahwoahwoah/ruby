@@ -19,10 +19,7 @@ struct BenchmarkResult {
 
 std::span<const char* const> benchmark_positions();
 
-// Searches every benchmark position to a fixed depth from an empty table. With one thread the
-// node count is deterministic and identifies the search behaviour of a build.
 BenchmarkResult run_benchmark(int depth, int threads = 1, std::size_t hashMegabytes = 16);
-// Searches every position for a fixed time instead.
 BenchmarkResult run_timed_benchmark(std::int64_t moveTimeMs, int threads, std::size_t hashMegabytes);
 
-}  // namespace ruby
+}

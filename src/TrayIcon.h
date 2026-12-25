@@ -5,7 +5,6 @@
 #include <QtQml/qqmlregistration.h>
 #include <qt_windows.h>
 
-// Ruby's icon in the notification area. What it opens is up to QML.
 class TrayIcon : public QObject {
     Q_OBJECT
     QML_ELEMENT

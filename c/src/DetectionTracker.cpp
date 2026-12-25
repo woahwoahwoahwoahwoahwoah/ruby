@@ -4,7 +4,6 @@
 
 namespace sight {
 namespace {
-// A displacement of even a few pixels changes which side of a seam is sampled.
 bool aligned(const cv::Mat& frame,const Geometry& grid,double reach=1.65) {
     int tested=0,good=0;
     for(int y=1;y<=7;++y) for(int x=1;x<=7;++x) {
@@ -70,7 +69,6 @@ std::vector<Geometry> DetectionTracker::steady(const Frame& frame) const {
         const auto local=moved(t.grid,-frame.origin);
         bool holding=aligned(frame.pixels,local) && detector.verify(frame.pixels,local)>=.66f;
         if(!holding) {
-            // Hatched squares have no flat color at a seam until they are averaged.
             const auto box=(bounds(local)+cv::Size(24,24)-cv::Point(12,12))&cv::Rect({},frame.pixels.size());
             if(box.empty()) continue;
             cv::Mat soft;

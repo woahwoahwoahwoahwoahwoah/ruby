@@ -153,7 +153,7 @@ ScoredMove* generate_for(const Position& pos, ScoredMove* out) {
   return out;
 }
 
-}  // namespace
+}
 
 template <MoveSet Set>
 ScoredMove* generate_moves(const Position& pos, ScoredMove* out) {
@@ -178,4 +178,4 @@ std::uint64_t perft(Position& pos, int depth) {
   return nodes;
 }
 
-}  // namespace ruby
+}

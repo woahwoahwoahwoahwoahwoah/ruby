@@ -9,10 +9,10 @@ Item {
     readonly property int wanted: Preferences.advisorSeveral ? Preferences.advisorMoves : 1
     readonly property var facts: Advisor.statistics
     readonly property bool known: facts.depth !== undefined
-    // Maia-3 does not calculate ahead. It tells how games go on from here.
     readonly property bool foretells: Preferences.advisorEngine === Advisor.Maia
     readonly property bool startable: Advisor.state === Advisor.Off || Advisor.state === Advisor.Idle || Advisor.state === Advisor.Failed
     readonly property bool asking: Advisor.state === Advisor.AskSide || Advisor.state === Advisor.AskTurn
+    readonly property bool waiting: Advisor.state === Advisor.Waiting
 
     function brief(count) {
         const steps = [[1e9, qsTr("%1 B")], [1e6, qsTr("%1 M")], [1e3, qsTr("%1 k")]]
@@ -39,6 +39,7 @@ Item {
         height: board.side
         plane: Qt.matrix4x4(board.cell, 0, 0, 0, 0, board.cell, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
         moves: root.visible ? Advisor.moves : []
+        waited: Advisor.waited
     }
 
     component Fact: Column {
@@ -113,9 +114,10 @@ Item {
 
                 Column {
                     width: parent.width
+                    Countdown { width: parent.width; visible: root.waiting }
                     Repeater {
                         model: root.wanted
-                        MoveRow { width: parent.width }
+                        MoveRow { width: parent.width; visible: !root.waiting || !best }
                     }
                 }
                 RowLayout {
@@ -131,9 +133,16 @@ Item {
                     visible: !root.startable && !root.asking && !root.foretells
                     spacing: 8
                     Fact { label: qsTr("Depth"); value: root.facts.reach ? qsTr("%1 of %2").arg(root.facts.depth).arg(root.facts.reach) : root.facts.depth ?? "" }
-                    Fact { label: qsTr("Time"); value: qsTr("%1 s").arg(((root.facts.elapsed ?? 0) / 1000).toLocaleString(Qt.locale(), "f", 1)) }
+                    Fact { label: qsTr("Calculated"); value: qsTr("%1 s").arg(((root.facts.elapsed ?? 0) / 1000).toLocaleString(Qt.locale(), "f", 1)) }
                     Fact { label: qsTr("Positions"); value: root.brief(root.facts.nodes ?? 0) }
                     Fact { label: qsTr("Per second"); value: root.brief(root.facts.speed ?? 0) }
+                }
+                Words {
+                    width: parent.width
+                    role: Words.Meta
+                    text: Personalities.summary(Engines.current, Advisor.moods)
+                    visible: text !== "" && !root.startable
+                    wrapMode: Text.Wrap
                 }
             }
         }

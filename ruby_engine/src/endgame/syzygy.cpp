@@ -109,7 +109,6 @@ class MappedFile {
 
 constexpr int off_diagonal(Square s) { return int(rank_of(s)) - int(file_of(s)); }
 
-// Square numberings and combination counts shared by all tables.
 struct Geometry {
   int belowDiagonal[SquareNb] = {};
   int triangle[SquareNb] = {};
@@ -130,7 +129,6 @@ struct Geometry {
     for (Square s = A1; s <= D4; ++s)
       if (off_diagonal(s) == 0) triangle[s] = code++;
 
-    // King pairs with the first king in the a1-d1-d4 triangle; pairs on the diagonal come last.
     std::vector<std::pair<int, Square>> onDiagonal;
     code = 0;
     for (int zone = 0; zone < 10; ++zone)
@@ -152,7 +150,6 @@ struct Geometry {
       for (int k = 0; k < 7 && k <= n; ++k)
         binomial[k][n] = (k > 0 ? binomial[k - 1][n - 1] : 0) + (k < n ? binomial[k][n - 1] : 0);
 
-    // The leading pawn is the one nearest the edge and, on that file, the least advanced.
     int available = 47;
     for (int count = 1; count <= 5; ++count)
       for (File f = FileA; f <= FileD; ++f) {
@@ -178,7 +175,6 @@ const Geometry& geometry() {
 
 constexpr int Damaged = -1;
 
-// One compressed value sequence: canonical Huffman codes over symbols that expand into pairs.
 struct Pairs {
   int flags = 0;
   int singleValue = 0;
@@ -215,7 +211,6 @@ struct Pairs {
 
   std::uint64_t positions() const { return groupFactor[groups]; }
 
-  // Damaged when the data contradict themselves, as in files that were not downloaded completely.
   int value_at(std::uint64_t index) const;
 };
 
@@ -223,7 +218,6 @@ int Pairs::value_at(std::uint64_t index) const {
   if (flags & SingleValueFlag) return singleValue;
   if (index >= positions()) return Damaged;
 
-  // Every sparse entry locates the value in the middle of its span; walk to the wanted block.
   const std::uint8_t* entry = sparse + 6 * (index / span);
   std::uint32_t block = little_endian<std::uint32_t>(entry);
   std::int64_t offset = little_endian<std::uint16_t>(entry + 4);
@@ -280,7 +274,7 @@ constexpr Material swap_sides(Material m) { return m << 32 | m >> 32; }
 
 struct TableFile {
   std::filesystem::path path;
-  std::atomic<int> status{0};  // 0 untouched, 1 usable, -1 missing or damaged
+  std::atomic<int> status{0};
   MappedFile file;
   Pairs pairs[ColorNb][4];
   const std::uint8_t* map = nullptr;
@@ -325,8 +319,6 @@ bool parse_name(const std::string& name, Table& table) {
   return true;
 }
 
-// Splits the stored piece sequence into groups that are encoded together and works out how much
-// each group contributes to a position's index.
 void set_groups(const Table& table, Pairs& pairs, const int order[2], int file) {
   const Geometry& g = geometry();
   int lead = table.hasPawns ? 0 : table.hasUniquePiece ? 3 : 2;
@@ -363,7 +355,6 @@ void set_groups(const Table& table, Pairs& pairs, const int order[2], int file) 
 
 class DamagedTable {};
 
-// Walks through a mapped file, refusing to step outside it.
 class Cursor {
  public:
   explicit Cursor(const MappedFile& file) : begin_(file.data()), at_(begin_), end_(begin_ + file.size()) {}
@@ -396,7 +387,6 @@ void expand_symbol(Pairs& pairs, int symbol, std::vector<Visit>& visits) {
   if (const int right = pairs.right(symbol); right != 0xFFF) {
     length = 1;
     for (int child : {pairs.left(symbol), right}) {
-      // A symbol that contains itself would never end.
       if (std::size_t(child) >= visits.size() || visits[std::size_t(child)] == Visit::Open) throw DamagedTable();
       if (visits[std::size_t(child)] == Visit::Pending) expand_symbol(pairs, child, visits);
       length += pairs.symbolLength[std::size_t(child)];
@@ -428,7 +418,6 @@ void read_sizes(Pairs& pairs, Cursor& in) {
   if (pairs.minLength < 1 || maxLength > 32 || lengths < 1) throw DamagedTable();
   pairs.lowestSymbol = in.take(2 * std::uint64_t(lengths));
 
-  // base[i] is the smallest code of length minLength + i, left-aligned in 64 bits.
   const auto lowest = [&pairs](int i) { return std::uint64_t(little_endian<std::uint16_t>(pairs.lowestSymbol + 2 * i)); };
   pairs.base.assign(std::size_t(lengths), 0);
   for (int i = lengths - 2; i >= 0; --i)
@@ -444,7 +433,6 @@ void read_sizes(Pairs& pairs, Cursor& in) {
     if (visits[std::size_t(symbol)] == Visit::Pending) expand_symbol(pairs, symbol, visits);
 }
 
-// The stored pieces must be those of the table's name, pawns first.
 void check_pieces(const Table& table, const Pairs& pairs) {
   Material material = 0;
   for (int i = 0; i < table.pieceCount; ++i) {
@@ -460,7 +448,6 @@ void parse(const Table& table, Kind kind, TableFile& target) {
   constexpr std::uint8_t Magic[2][4] = {{0x71, 0xE8, 0x23, 0x5D}, {0xD7, 0x66, 0x0C, 0xA5}};
   Cursor in(target.file);
   if (target.file.size() % 64 != 16 || std::memcmp(in.take(4), Magic[int(kind)], 4) != 0) throw DamagedTable();
-  // Files end with a 16-byte checksum. A blank one means that a download was never finished.
   if (std::all_of(in.end() - 16, in.end(), [](std::uint8_t byte) { return byte == 0; })) throw DamagedTable();
   const int layout = in.byte();
   if (((layout & 1) != 0) == table.symmetric() || ((layout & 2) != 0) != table.hasPawns) throw DamagedTable();
@@ -536,7 +523,7 @@ bool is_zeroing(const Position& pos, Move m) {
   return pos.is_capture(m) || type_of(pos.piece_on(m.from())) == Pawn;
 }
 
-}  // namespace
+}
 
 class Tablebases::Library {
  public:
@@ -596,8 +583,6 @@ class Tablebases::Library {
       }
     }
 
-    // Tables know nothing about en passant and hold arbitrary values where a capture decides, so
-    // the table is only consulted while other moves remain.
     const bool exhausted = tried && tried == moves.size();
     Wdl value = best;
     if (!exhausted) {
@@ -624,7 +609,6 @@ class Tablebases::Library {
     if (outcome != Outcome::OtherSideStored)
       return (stored + 100 * drawnByRule) * sign_of(int(wdl));
 
-    // Only the opponent's view is stored, so look one move ahead for the quickest progress.
     outcome = Outcome::Ok;
     int best = 0xFFFF;
     for (const ScoredMove& entry : LegalMoves(pos)) {
@@ -678,7 +662,6 @@ int Tablebases::Library::probe(Kind kind, const Position& pos, Outcome& outcome,
   TableFile& file = found->second->files[int(kind)];
   const Geometry& g = geometry();
 
-  // Tables see the stronger side as White, and balanced material always with White to move.
   const bool swapped = table.symmetric() ? pos.side_to_move() == Black : pos.material() != table.key;
   const int colorFlip = swapped ? 8 : 0;
   const int squareFlip = swapped ? 56 : 0;
@@ -846,7 +829,6 @@ std::optional<RootRanking> Tablebases::rank_moves(Position& pos, std::span<const
     pos.unmake(m);
     if (!complete) break;
 
-    // Certain wins rank equally so that the search can pick the quickest mate among them.
     const int total = std::abs(distance) + played;
     const int rank = distance > 0   ? (total <= 99 && !repeated ? 1000 : 1000 - total)
                      : distance < 0 ? (2 * -distance + played < 100 ? -1000 : -1000 + total)
@@ -863,7 +845,6 @@ std::optional<RootRanking> Tablebases::rank_moves(Position& pos, std::span<const
     return ranking;
   }
 
-  // Without distance tables, at least never leave the best attainable result.
   ranking.moves.clear();
   for (Move m : moves) {
     pos.make(m);
@@ -880,4 +861,4 @@ std::optional<RootRanking> Tablebases::rank_moves(Position& pos, std::span<const
   return ranking;
 }
 
-}  // namespace ruby::syzygy
+}

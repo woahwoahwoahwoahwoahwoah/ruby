@@ -48,7 +48,7 @@ Ruby is a high-performance external chess advisor that automatically detects any
 
 You never type in a position, and there is nothing to connect or install in your browser. Ruby reads the pixels on the screen, so it does not matter whether the board belongs to a website, a program, a video or a PDF, as long as it is a flat, digital board.
 
-Ruby can shrink to system-tray and make it's advisor overlay can be hidden from recordings, screenshots and screenshare while remaining visible on your screen.
+Ruby can shrink to the system tray, and its overlay can be hidden from recordings, screenshots and screen sharing while it stays visible on your screen.
 
 ### How it looks in-game (chess.com)
 <img width="900" alt="image" src="https://github.com/user-attachments/assets/3ec8dfb9-2715-4adf-82ba-2716636af57d" />
@@ -63,7 +63,7 @@ Ruby is that surrounding part. It sees the board, follows the game from move to 
 | --- | --- | --- | --- |
 | Made by | This project | The Stockfish developers | CSSLab, University of Toronto |
 | Way of thinking | Calculates ahead | Calculates ahead | Predicts what people play |
-| Good for | Styles, limited tactical vision, varied openings | The most reliable evaluation | Seeing a position the way a player of a given rating does |
+| Good for | Personalities that shape the search itself, limited tactical vision, varied openings | The most reliable evaluation | Seeing a position the way a player of a given rating does |
 
 ### What is inside
 
@@ -73,6 +73,17 @@ Ruby is written in C++20 with a Qt Quick interface. The detection engine, the ga
 > Using an engine while you play against another person is cheating unless you both agreed to it, and chess sites and federations forbid it. Ruby only looks at the screen and draws on it. It does not click, type or play moves for you. Ruby is not responsible for any bans.
 
 ## Features
+
+### New since version 1.0.0
+
+- **Twelve [playstyles](#playstyles)** instead of three, each with a profile of eleven parts that you can change.
+- **[Humanization](#humanization)** in five degrees, or as your own mix of ten habits. A chosen rating keeps its meaning.
+- **[Personality variation](#personality-variation)** from match to match, which a seed makes repeatable.
+- **A [countdown](#the-countdown-before-a-move) for each move,** which hides the move until zero or runs beside it on the board.
+- **Engine and Settings pages that fill the window,** with their sections in two columns on wide displays.
+- **[Configuration files](#configuration-files) of version 2,** which hold the new settings too. Older files still load.
+
+The ZIP file of version 1.0.0 does not contain these yet. If the Releases page has nothing newer, you can [build Ruby from source](#building-from-source).
 
 ### Board detection
 
@@ -102,7 +113,7 @@ Ruby is written in C++20 with a Qt Quick interface. The detection engine, the ga
 - One to five moves side by side (MultiPV), each with its evaluation and the continuation the engine expects.
 - Evaluations in pawns from White's point of view, or mate in a number of moves. With Maia-3, how likely people are to play the move and how likely the game then ends in a win, a draw or a loss.
 - Depth, time, positions examined and speed while the engine calculates.
-- A short reason when the recommended move is not simply the engine's first choice, for example "More solid than Qe2" or "From the opening book".
+- A short reason when the recommended move is not simply the engine's first choice, for example "Easier to understand than Qe2" or "From the opening book".
 - The full position as FEN, ready to paste into any other chess program.
 
 ### On the board itself
@@ -112,7 +123,7 @@ Ruby is written in C++20 with a Qt Quick interface. The detection engine, the ga
 <td width="50%"><img src="assets/screenshots/overlay.png" alt="A chessboard on the desktop with Ruby's overlay: corner marks, outlined pieces and three numbered arrows with evaluations"></td>
 <td width="50%" valign="top">
 
-**Arrows** show the recommended moves on the board you are looking at. They are numbered and carry their evaluation. The best move is drawn in the brightest red.
+**Arrows** show the recommended moves on the board you are looking at. They are numbered and carry their evaluation, and a small countdown if you want one. The best move is drawn in the brightest red.
 
 **Marks** are optional. Ruby can outline the board, show its number and how well it matches, and trace the pieces, White's in blue and Black's in amber. You can limit the marks to your own pieces.
 
@@ -127,7 +138,10 @@ The overlay never takes a click. Everything you do goes straight through to the 
 ### Three engines, each set up its own way
 
 - **Playing strength** from beginner to maximum, in presets (1200, 1800, 2500, 3000) or as an exact rating.
-- **Playing style:** Solid, Balanced, Aggressive, or off.
+- **Twelve playstyles** from Solid to Counterattacking, or none. Each has a profile of eleven parts that you can change.
+- **Humanization** with ten habits, such as how surely openings are played or how often something is overlooked, in five degrees or as your own mix.
+- **Personality variation,** which brings an engine back as a slightly different player after a match. A seed makes it repeatable.
+- **A countdown for each move,** with a recommended length. It hides the move until its time has come or runs beside it. It is only for show, and the engine calculates as always.
 - **Varied openings** from a built-in opening book, or, with Maia-3, as varied as people play them.
 - **Explainable moves** and **simple wins** as tie-breakers between moves that are nearly as good.
 - **Tactical vision,** which limits how many moves ahead captures, checks and sacrifices are noticed.
@@ -150,6 +164,7 @@ The overlay never takes a click. Everything you do goes straight through to the 
 
 - **Detection** shows a live preview of the captured display, all boards found and the time each step takes.
 - **Activity** records boards, positions, advice and system events. You can filter, search and copy it.
+- The pages adapt to the size of the window. On wide displays, **Engine** and **Settings** show their sections in two columns.
 - Ruby can stay in the notification area next to the clock while its window is closed.
 - Keyboard shortcuts, tooltips, notifications and an option to reduce motion.
 
@@ -209,7 +224,7 @@ The engines are programs of their own. Ruby starts the chosen one as a separate 
 - **Ruby Engine** and **Stockfish** search. They try moves and replies to a growing depth and return the best lines with an evaluation.
 - **Maia-3** does not search. A neural network looks at the position, the recent moves and both ratings, and answers how likely a person is to play each move.
 
-If you have asked for a style, a varied opening or one of the other preferences, Ruby makes the final choice among the engine's lines. It never gives up more than the small margins listed under [Preferences between moves](#preferences-between-moves).
+Ruby Engine plays a style and human habits by itself. The other two know nothing of them, so Ruby tells them through their own options how strong to play each position and then makes the final choice among their lines. A varied opening and the other preferences are Ruby's choice with every engine. It never gives up more than the small margins listed under [Preferences between moves](#preferences-between-moves).
 
 If an engine crashes or stops answering, Ruby starts it again. Only after more than three failures within a minute does it give up and offer a **Try again** button. The engine works in the background, so the interface stays usable in the meantime.
 
@@ -314,25 +329,32 @@ Open the **Advisor** page. The recommended move is at the top of the list, with 
 | `M3` | White mates in three moves. With a minus sign, Black does. |
 | `Book` | The move comes from the opening book and was not evaluated. |
 | `34%` | Maia-3 only: about a third of the people at this rating would play the move. |
-| **Depth** 27 of 40 | The search looked 27 half-moves ahead everywhere and up to 40 in sharp lines. |
+| **Depth** 29 of 38 | The search looked 29 half-moves ahead everywhere and up to 38 in sharp lines. |
 
 Below the list you can correct which side is **at the bottom** and who is **to move**, choose how many **moves** are shown and copy the position with **Copy FEN**.
 
-The engine calculates for the time set on the Engine page (10 seconds at first) and then rests until the position changes. An engine that plays below its full strength shows its move only when it has finished, because it picks the move at the end.
+The engine calculates for the time set on the Engine page (10 seconds at first) and then rests until the position changes. Below full strength or with humanization, Ruby Engine and Stockfish 19 show their move only when they have finished, because they pick it at the end.
+
+If you have turned on the [countdown](#the-countdown-before-a-move), the seconds left stand where the best move will appear, and also on the board and on the Overview page. **Show now** skips them. If you prefer to see the moves at once, choose **Immediate** display. Each move then has a small countdown beside it on the board.
 
 ### 4. Show the moves on the board
 
-**Show on the board** draws the recommended moves as arrows over the board on your screen. **Overlay** on the Overview page adds the outline of the board, its number and the marks around the pieces. The two switches work independently. On small boards the arrows carry only their number, since there is no room for more.
+**Show on the board** draws the recommended moves as arrows over the board on your screen. **Overlay** on the Overview page adds the outline of the board, its number and the marks around the pieces. The two switches work independently. On small boards the arrows carry only their number, and the countdown if there is one, since there is no room for more.
 
 ### 5. Choose an engine
 
 Open the **Engine** page and click one of the three cards. Each engine keeps its own settings, so you can switch back and forth without setting anything twice.
 
-<img src="assets/screenshots/engine.png" alt="The Engine page with the three engines, saved configurations, playing strength and playing style" width="100%">
+<img src="assets/screenshots/engine.png" alt="The Engine page of Ruby Engine with the playing strength, the twelve playstyles and the degrees of humanization" width="100%">
 
 - **Play like** sets the strength in one click. Use **Exact rating** for anything in between.
-- **Style** changes the character of the moves. The text below it says what the chosen style does.
+- **Playstyle** changes the character of the moves. The text below it says what the chosen style does, and **Personality in detail** lets you adjust it.
+- **Humanization** makes the engine less exact and less even, as people are. **Habits in detail** shows what each degree consists of.
+- **Personality variation** changes the player a little from match to match.
+- **Move timing** adds a countdown to each move, if you like.
 - **Restore defaults** resets only the engine you are looking at.
+
+All of these are off at first. [Playstyles](#playstyles) and the sections after it explain them.
 
 ### 6. Save a configuration
 
@@ -367,7 +389,7 @@ Ruby's own engine and the default. It uses a principal variation search with a t
 
 At full strength it was measured at about **3060** on Stockfish's `UCI_Elo` scale, with a 95% interval from 3015 to 3115, in 90 games with 250,000 positions per move. That is well above human level and clearly below Stockfish at full strength. All matches, conditions and open questions are documented in [ruby_engine/README.md](ruby_engine/README.md#measurements).
 
-Choose it if you want to shape how the engine plays. Its **Solid** and **Aggressive** styles change the evaluation itself, so they influence the whole search and not just the final choice. This costs some strength: in tests with short searches, Solid lost about 42 rating points and Aggressive about 53.
+Choose it if you want to shape how the engine plays. Its playstyles change the evaluation itself, so they influence the whole search and not just the final choice, and its human habits are part of how it decides on a move.
 
 It is a complete UCI engine, so you can also add `engines\ruby.exe` to other chess programs.
 
@@ -377,7 +399,7 @@ One of the strongest chess programs in the world, developed by a large open sour
 
 Stockfish has one setting the others lack. **Skill level** runs from 0 to 20 and makes it choose weaker moves on purpose. It applies only while the playing strength is at maximum, because an exact rating takes its place.
 
-Stockfish has no playing styles and no tactical vision of its own. Ruby adds them from outside: it compares the lines Stockfish returns and recommends the one that fits. The search itself is left alone.
+Stockfish has no playstyles, no human habits and no tactical vision of its own. Ruby adds them from outside: it sets the strength for each position, compares the lines Stockfish returns and recommends the one that fits. The search itself is left alone.
 
 ### Maia-3
 
@@ -397,18 +419,111 @@ The number is the approximate count of parameters. Larger models predict human m
 
 Maia-3 looks at a position once and is done, so there is no time limit, depth or tactical vision to set. The moves shown after the first one are the model's guess at how the game goes on.
 
+### Playstyles
+
+A style is a taste in moves. When one move is clearly best, every style plays it, so you notice a style over a whole game more than in a single position.
+
+| Style | Character |
+| --- | --- |
+| Balanced | A bit of everything: active pieces, a safe king, sound pawns |
+| Aggressive | Active pieces and the initiative, even at the price of an airy king |
+| Solid | A safe king and sound pawns, and few risks |
+| Tactical | Pieces on the board, tension and threats, with many ways to go wrong for both sides |
+| Positional | Sound pawns, good squares and patience, for small advantages that last |
+| Defensive | Safety first, and no counterplay for the opponent |
+| Creative | Good moves that do not suggest themselves, and now and then a sacrifice |
+| Universal | Does what the position asks for: attacks where there is a target, waits where there is none |
+| Endgame specialist | Exchanges pieces, makes passed pawns and heads for endings that are easy to handle |
+| Attacking | Everything at the king, and material for it if need be |
+| Counterattacking | Stays safe, lets the opponent come and looks for the moment to strike back |
+| Practical | Sets problems, with positions in which the opponent has few good answers |
+
+Every style is a profile of eleven parts. **Personality in detail** shows them, and you can change each one. Your changes stay with this style and this engine until you choose **Restore the profile**.
+
+| Part | Above zero | Below zero |
+| --- | --- | --- |
+| King attack | Danger to the opponent's king | Leaves it in peace |
+| King safety | Cover for its own king | Takes chances with it |
+| Piece activity | Freedom for its own pieces, space and threats | Cares less about them |
+| Pawn structure | Sound pawns, and weak ones for the opponent | Puts up with weaknesses |
+| Prophylaxis | Little freedom for the opponent's pieces | Lets them come |
+| Complexity | Pieces and tension on the board | Welcomes exchanges |
+| Sacrifices | Gives material for an attack and avoids quick draws | Holds on to material |
+| Endgame play | Passed pawns and favorable endings | Thinks less of them |
+| Originality | Good moves that do not suggest themselves | |
+| Practical pressure | Positions in which the opponent has few good answers | |
+| Adaptability | The position decides about all the other parts | |
+
+A style is not free. At maximum strength Ruby Engine lost between about 15 and 80 rating points with one, in matches of 400 games each: least with Positional, most with Attacking, Creative and Tactical. At a rating it looks at more positions to make up for that, and there the styles tried were as strong as its plain play. So were those tried with Stockfish 19 at 1800 and with Maia-3 at 1500.
+
+### Humanization
+
+An engine plays every position with the same care. People do not: they have better and worse phases, compare moves roughly, know some positions by heart and overlook something now and then. **Humanization** gives an engine such habits. The degrees **Minimal**, **Subtle**, **Natural**, **Moderate** and **Strong** are sets of ten of them. Change one under **Habits in detail** and you have a mix of your own, **Custom**.
+
+| Habit | Effect |
+| --- | --- |
+| Move imperfection | How roughly moves are compared, so that the best one is not always found |
+| Thinking time variation | More calculation for hard moves and less for easy ones |
+| Consistency | How steadily strength and style are kept up during a game |
+| Risk tolerance | Below 50 clear positions are preferred, above it sharp and uncertain ones |
+| Mistake frequency | On how many of a hundred moves something is overlooked, up to 25 |
+| Blunder prevention | How little a move may cost at the most. At 0 anything goes. |
+| Opening familiarity | How much surer openings are played than the rest of the game |
+| Endgame precision | At 50 endgames are played as well as the rest, above it better and below it worse |
+| Tactical awareness | How well decisive moments are noticed. The more, the less the other habits show in them. |
+| Performance variation | How much better some kinds of positions are played than others. Which ones changes with every match. |
+
+The three engines get there in different ways:
+
+- **Ruby Engine** has these habits built in. They decide how many positions it looks at for a move and how exactly it compares the best ones.
+- **Stockfish 19** keeps its search. At a rating or a lower skill level, Ruby sets this strength anew for each position and Stockfish picks the move, as always. At maximum strength, Ruby compares the moves Stockfish has found as roughly as a person would.
+- **Maia-3** already errs as people do. Ruby lets it be a slightly stronger or weaker person from position to position, and has it draw more or less freely from the moves these people play. **Blunder prevention** keeps what it draws about as good, or as bad, as the move most of them play.
+
+A rating keeps its meaning. Ruby gives the engines a little more strength for what the habits cost, and in matches of 200 to 400 games at ratings between 1500 and 2700, **Natural** and **Strong** made none of the three measurably stronger or weaker. Close to its highest rating of 2600, Maia-3 has nothing more to give, so there the habits do cost something.
+
+At maximum strength nothing makes up for the habits. These are the rating points they cost:
+
+| At maximum strength | Minimal | Natural | Strong |
+| --- | --- | --- | --- |
+| Ruby Engine, 4,000 positions per move, 400 games each | 45 | 194 | 433 |
+| Stockfish 19, depth 8, 200 games each | 19 | 109 | 387 |
+
+Thinking time variation is real calculation and has nothing to do with the countdown below. It does not exist for Maia-3, which takes one look at each position. For Stockfish it applies only at maximum strength or at a skill level, because at a rating Stockfish calculates to a fixed depth.
+
+### Personality variation
+
+With **Personality variation** an engine comes back as a slightly different player: a little bolder or calmer, more tactical or more positional, fonder of the middlegame or of endgames. The parts of its style and its risk tolerance shift together, so that each player makes sense as a whole. The rating and your own settings stay as they are.
+
+- **Low, Moderate, High** or **Custom** decide how large the shifts are.
+- The personality can change after every match, after 2, 3 or 5 matches, or at random intervals. It never changes during a match. A match begins when a new game appears on the board.
+- **Seed** makes it repeatable. The same number brings the same personalities in the same order.
+- **In this match** shows how the current personality differs from your settings. The Advisor page shows it as well.
+
+### The countdown before a move
+
+**Count down for each move** gives every recommendation a few seconds. The countdown is only for show. The engine starts at once, calculates exactly as it would without it and knows nothing of it. **Display** decides what you see meanwhile:
+
+- **Delayed** hides the moves until the countdown reaches zero. The move that appears is the one the engine had chosen. If it is still calculating by then, you see its moves as you would without a countdown.
+- **Immediate** shows the moves as soon as the engine has them. A small countdown follows the number and the evaluation of each move, for example `1 63% 5s`, on your screen as well as on the board of the Advisor page. It disappears at zero. If you compare several moves, each has a countdown of its own. New evaluations change the numbers and the order, but not the time that is left.
+
+**Recommended move delay** is the number of seconds that suits the engine, its rating, its humanization and the time it really needs. You can keep to it, choose another pace from **Instant** to **Slow**, or set the seconds yourself. In automatic mode each position gets a delay of its own: longer where there is much to calculate, shorter in the opening and where the move suggests itself. With **Immediate** display the moves of a position differ as well: one that is hard to see gets longer than an obvious one. With humanization, no two delays are quite the same. The shortest and the longest delay limit all of this, and **Restore** goes back to the recommendation.
+
+The Advisor page tells the two times apart: **Calculated** is the time the engine worked, and the countdown is the time you wait. With **Delayed** display, **Show now** skips the countdown for the current move.
+
 ### How the settings change the play
 
 | Setting | Ruby Engine | Stockfish 19 | Maia-3 |
 | --- | --- | --- | --- |
 | Playing strength | Fewer positions, random misjudgments | Lower depth, weaker picks | Predicts players of that rating |
-| Solid, Aggressive | Changes the evaluation during the search | Chooses among nearly equal moves | Chooses among nearly equal moves |
-| Balanced | Chooses among nearly equal moves | Chooses among nearly equal moves | Chooses among nearly equal moves |
+| Playstyle | Changes the evaluation during the search | Chooses among nearly equal moves | Chooses among nearly equal moves |
+| Humanization | Built into the engine | Strength set for each position. At the maximum, chooses among its moves. | A person of a slightly different rating for each position |
+| Personality variation | Shifts the style | Shifts the style | Shifts the style |
+| Countdown | Only for show | Only for show | Only for show |
 | Vary the opening | Ruby's opening book | Ruby's opening book | Plays openings as often as people do |
 | Tactical vision | Built into the search | Added by Ruby | Not available |
 | Time, depth, memory | Yes | Yes | Not needed |
 
-**Strength** has the largest effect by far. **Style** is a nuance: when one move is clearly best, every style plays it. You notice a style over a whole game more than in a single position.
+**Strength** has the largest effect by far.
 
 **Tactical vision** is a harsh limit. With a vision of five moves Ruby Engine lost about 160 rating points in tests, and with three about 600.
 
@@ -420,12 +535,12 @@ Style, explainable moves and simple wins decide only between moves that are near
 
 | Preference | What Ruby prefers | Largest cost |
 | --- | --- | --- |
-| Style | Solid: safe king, few risks. Aggressive: attack and initiative. Balanced: both together. | 0.30 pawns |
+| Playstyle | What the [profile](#playstyles) asks for | 0.30 pawns |
 | Explainable moves | Developing, castling and recapturing over quiet retreats and long forcing lines | 0.20 to 0.40 pawns |
 | Prefer simple wins | Trades and safe moves, once the position is winning by at least 2.5 pawns | 0.40 to 1.50 pawns |
 | Vary the opening | A move from the opening book | 0.60 pawns |
 
-In Ruby Engine, Solid and Aggressive work inside the search instead of through this limit. With Maia-3, which has no evaluation in pawns, the limits are applied to the likelihood of the moves and the expected result.
+In Ruby Engine the style works inside the search instead of through this limit. With Maia-3, which has no evaluation in pawns, the limits are applied to the likelihood of the moves and the expected result. There a style also looks no further than the first exchanges, because more foresight would lift Maia-3 above its rating. That leaves it about one move in ten to change. What humanization may cost is set separately, with **Blunder prevention**.
 
 ## Configuration and settings
 
@@ -486,7 +601,18 @@ Each engine has its own set.
 | Setting | Default | Range |
 | --- | --- | --- |
 | Playing strength | Maximum. Maia-3: 1500 | See [the table above](#ratings-are-targets-not-guarantees) |
-| Style | Off | Off, Solid, Balanced, Aggressive |
+| Playstyle | Off | Off, or one of [twelve](#playstyles) |
+| Personality in detail | As the style has it | Eight parts from -100 to 100, three from 0 to 100 |
+| Humanization | Off | Off, Minimal, Subtle, Natural, Moderate, Strong, Custom |
+| Habits in detail | As the degree has it | 0 to 100, mistake frequency 0 to 25%. Maia-3 has no thinking time variation. |
+| Personality variation | Off | Off, Low (30%), Moderate (60%), High (100%), Custom (5 to 100%) |
+| Changes | Every match | Every match, every 2, 3 or 5 matches, at random intervals |
+| Seed | Drawn at random | 1 to 999999 |
+| Count down for each move | Off | On or off |
+| Display | Delayed | Delayed or Immediate |
+| Length | Automatic | Automatic, or 1 to 60 seconds |
+| Pace | Natural | Instant, Fast, Natural, Deliberate, Slow |
+| Shortest and longest delay | 1 s and 30 s | 0 to 60 and 1 to 60 seconds |
 | Vary the opening | Off | On or off |
 | Variety | 50% | 10 to 100%. A little keeps to the main lines, 100% uses everything the book knows. |
 | Explainable moves | Off | On or off |
@@ -526,30 +652,32 @@ Each engine has its own set.
 
 ### Configuration files
 
-A configuration is a small JSON file. This one makes Ruby Engine play aggressively at about 1800:
+A configuration is a small JSON file. This one makes Ruby Engine play tactically at about 1800, with more sacrifices than the style has by itself, natural humanization, a new personality every three matches and a short countdown beside each move:
 
 ```json
 {
     "engine": "ruby",
     "format": "ruby-engine-config",
     "settings": {
-        "depth": 0,
-        "explainable": false,
-        "hash": 0,
+        "countdown": true,
+        "countdownDisplay": "immediate",
+        "humanization": "natural",
+        "pace": "fast",
+        "profiles": {
+            "tactical": {
+                "sacrifices": 60
+            }
+        },
         "rating": 1800,
-        "seconds": 10,
-        "simpleWins": false,
-        "style": "aggressive",
-        "threads": 0,
-        "varied": false,
-        "variety": 50,
-        "vision": 0
+        "style": "tactical",
+        "variation": "low",
+        "variationEvery": 3
     },
-    "version": 1
+    "version": 2
 }
 ```
 
-`engine` is `ruby`, `stockfish-19` or `maia-3`. A `0` stands for maximum, automatic or no limit, depending on the setting. Settings that are left out get their default. Ruby checks every value when it loads a file and tells you what is wrong with it.
+`engine` is `ruby`, `stockfish-19` or `maia-3`. A `0` stands for maximum, automatic or no limit, depending on the setting. `profiles` holds the parts you have changed, style by style. Settings that are left out get their default, and the files Ruby writes contain all of them. Ruby checks every value when it loads a file and tells you what is wrong with it. Files of version 1, from before there was humanization, still work.
 
 ### Where Ruby keeps its data
 
@@ -748,7 +876,7 @@ Unusual piece designs, low contrast and very small boards are harder to read. En
 <summary><b>The engine does not respond. Is that normal?</b></summary>
 <br>
 
-After the time limit the engine rests until the position changes, and the Advisor page says that it has finished. With a rating below maximum the move appears only at the end of the search. If the page reports a failure, choose **Try again** and look at the **Activity** page for the reason.
+After the time limit the engine rests until the position changes, and the Advisor page says that it has finished. With a rating below maximum or with humanization, the move of Ruby Engine and Stockfish 19 appears only at the end of the search. A countdown with **Delayed** display holds every move back a little longer. If the page reports a failure, choose **Try again** and look at the **Activity** page for the reason.
 
 </details>
 
@@ -825,7 +953,8 @@ Start with the headline on the Advisor page and the entries on the **Activity** 
 | "... stopped answering" | The computer is overloaded, or a virus scanner is checking the program | Wait for the scan to finish and choose **Try again**. Use fewer threads. |
 | "Maia-3 cannot play" | The chosen model is missing or could not be loaded | Check `engines\models`, or choose a smaller model |
 | A notice that the graphics card is not used | No suitable card was found, or its driver refused the model | Maia-3 goes on with the processor. Update the graphics driver or set **Calculate on** to **Processor**. |
-| Moves differ from what you expect | A rating, style or other preference is active | Choose **Restore defaults** on the Engine page |
+| Moves differ from what you expect | A rating, a style, humanization or another preference is active | Choose **Restore defaults** on the Engine page |
+| A move appears although the engine has long finished | The countdown is on | Choose **Show now**. On the Engine page you can also set **Display** to **Immediate** or turn off **Count down for each move**. |
 
 ### Overlay and performance
 
@@ -872,6 +1001,8 @@ The most important files in `src/`:
 | `Chess`, `GameTracker` | The rules, and the way from pictures to a game |
 | `Advisor` | Decides when to ask the engine and what to show |
 | `Engines`, `UciEngine` | The three engines, their options, and the process that is running |
+| `Persona`, `Moment` | Whom an engine plays as in this match, and what that means for a position |
+| `MoveTiming` | The countdowns of the moves |
 | `MoveChooser` | Opening book, styles and other preferences |
 | `EngineConfig`, `ConfigStore` | Configurations as JSON files |
 
@@ -927,7 +1058,7 @@ Bug reports, ideas and corrections are welcome in the [issues](https://github.co
 If you send a pull request:
 
 - Keep it to one topic and leave unrelated code as it is.
-- Follow the style of the surrounding code: C++20, short functions, and comments only where the code cannot speak for itself.
+- Follow the style of the surrounding code: C++20, short functions, and names that explain the code. The source files contain no comments.
 - Build without new compiler warnings and run `advisor_check` if you touch anything behind the advisor.
 - Changes to the search or evaluation of Ruby Engine need a match that shows their effect. [ruby_engine/README.md](ruby_engine/README.md#testing) describes the tools for it.
 - Changes to detection should pass the regression tests in [c/README.md](c/README.md#build-from-the-source-folder). New test images must not show private content.

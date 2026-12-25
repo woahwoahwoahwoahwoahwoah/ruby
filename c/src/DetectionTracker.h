@@ -26,9 +26,7 @@ public:
     void shift(cv::Rect region,cv::Point offset);
     std::vector<Board> update(const cv::Mat& frame,ChessPieceRecognizer& recognizer,
                               bool forceScan=false);
-    // Follows known boards inside a partial frame. Sets lost when one needs a full search.
     std::vector<Board> follow(const Frame& frame,ChessPieceRecognizer& recognizer,bool& lost);
-    // Adds boards from a full search without touching the ones already followed.
     bool introduce(const Frame& frame,const std::vector<Geometry>& found,ChessPieceRecognizer& recognizer);
     std::vector<Board> adopt(const Frame& frame,std::vector<Geometry> found,ChessPieceRecognizer& recognizer);
 };

@@ -18,17 +18,6 @@ constexpr const ScoreWeights& W = DefaultScoreWeights;
 constexpr const DangerWeights& D = DefaultDangerWeights;
 constexpr const InitiativeWeights& I = DefaultInitiativeWeights;
 
-// What a style adds, in percent of the terms concerned. Pieces count in centipawns per point of the game
-// phase, which makes exchanges more or less welcome.
-struct StyleWeights {
-  int attack;    // Danger to the opponent's king.
-  int shelter;   // Danger to the own king and the state of its cover.
-  int activity;  // Own mobility, space and threats.
-  int pieces;    // Pieces left on the board.
-};
-constexpr StyleWeights Solid{-30, 60, -15, -2};
-constexpr StyleWeights Aggressive{70, -35, 30, 2};
-
 constexpr Score percent(Score score, int share) {
   return Score(score.mg() * share / 100, score.eg() * share / 100);
 }
@@ -49,7 +38,7 @@ constexpr int file_mask(Bitboard b) {
 template <bool Tracing, bool Styled = false>
 class Evaluation {
  public:
-  Evaluation(const Position& pos, PawnTable* table, EvalTrace* trace, Taste taste = {})
+  Evaluation(const Position& pos, PawnTable* table, EvalTrace* trace, const Taste& taste = {})
       : pos_(pos), table_(table), trace_(trace), taste_(taste), occupied_(pos.occupied()) {}
 
   Value run() {
@@ -72,7 +61,8 @@ class Evaluation {
     score += king<White>(pawns) - king<Black>(pawns);
     const Score threatsOf[ColorNb] = {threats<White>(), threats<Black>()};
     score += threatsOf[White] - threatsOf[Black];
-    score += passed_pawns<White>(pawns) - passed_pawns<Black>(pawns);
+    const Score advance = passed_pawns<White>(pawns) - passed_pawns<Black>(pawns);
+    score += advance;
     const Score controlOf[ColorNb] = {control<White>(), control<Black>()};
     score += controlOf[White] - controlOf[Black];
     if constexpr (Styled)
@@ -83,7 +73,7 @@ class Evaluation {
       score -= term<Black>(W.tempo[0]);
 
     const int phase = game_phase(pos_);
-    if constexpr (Styled) score += preference(pawns, phase);
+    if constexpr (Styled) score += preference(pawns, advance, score.eg(), phase);
     int eg = score.eg();
     eg += initiative(eg, pawns);
     const int scale = endgame::scale(pos_, eg > 0 ? White : Black);
@@ -106,14 +96,31 @@ class Evaluation {
     return weight * count;
   }
 
-  // What the styled side sees beyond the objective evaluation, from White's view.
-  Score preference(const PawnEntry& pawns, int phase) const {
-    const StyleWeights& s = taste_.style == Style::Solid ? Solid : Aggressive;
-    const Color us = taste_.side;
-    Score score = percent(threatened_[~us], s.attack) - percent(threatened_[us], s.shelter) +
-                  percent(pawns.kingPlacement[us], s.shelter) + percent(activity_[us], s.activity);
-    score += Score(s.pieces * phase, s.pieces * phase);
-    return us == White ? score : -score;
+  Score preference(const PawnEntry& pawns, Score advance, int ending, int phase) const {
+    const Taste& t = taste_;
+    const Color us = t.side;
+    const int sign = us == White ? 1 : -1;
+    const Score own = percent(threatened_[~us], t.attack) - percent(threatened_[us], t.safety) +
+                      percent(pawns.kingPlacement[us], t.safety) + percent(activity_[us], t.activity) -
+                      percent(activity_[~us], t.prevention);
+    const Score shared = percent(pawns.structure, t.structure) + percent(advance, t.passed);
+    const int levers = popcount(attacks_[us][Pawn] & pos_.pieces(~us, Pawn));
+    int flat = t.tension * (phase + levers) / 10;
+    const int ahead = std::clamp(worth(us) - worth(~us), -4, 4);
+    if (t.gambit < 0) {
+      flat -= t.gambit * ahead;
+    } else if (ahead < 0) {
+      constexpr int Enough = 60;
+      const int lead = std::max((activity_[us] - activity_[~us]).mg(), 0);
+      flat -= t.gambit * ahead * std::clamp(threatened_[~us].mg() + lead, 0, Enough) / Enough;
+    }
+    const int favourable = std::max(sign * ending, 0) * t.ending / 100;
+    return shared + (own + Score(flat, flat + favourable)) * sign;
+  }
+
+  int worth(Color c) const {
+    return pos_.count(c, Pawn) + 3 * (pos_.count(c, Knight) + pos_.count(c, Bishop)) + 5 * pos_.count(c, Rook) +
+           9 * pos_.count(c, Queen);
   }
 
   template <Color Us>
@@ -158,12 +165,14 @@ class Evaluation {
     if (!Tracing && entry.key == pos_.pawn_key()) return entry;
     entry.key = pos_.pawn_key();
     entry.kingSquare[White] = entry.kingSquare[Black] = NoSquare;
-    entry.score = pawn_structure<White>(entry) - pawn_structure<Black>(entry);
+    entry.score = entry.structure = Score();
+    pawn_structure<White>(entry);
+    pawn_structure<Black>(entry);
     return entry;
   }
 
   template <Color Us>
-  Score pawn_structure(PawnEntry& entry) {
+  void pawn_structure(PawnEntry& entry) {
     constexpr Color Them = ~Us;
     constexpr Direction Up = pawn_push(Us);
     constexpr Bitboard HoleZone =
@@ -172,6 +181,7 @@ class Evaluation {
     const Bitboard enemy = pos_.pieces(Them, Pawn);
 
     Score score;
+    Score health;
     Bitboard passed = 0;
     Bitboard span = 0;
     Bitboard left = own;
@@ -191,13 +201,13 @@ class Evaluation {
       score += term<Us>(W.psqt[Pawn][relative_square(Us, s)]);
       span |= pawn_attack_span(Us, s);
 
-      if (supporters) score += term<Us>(W.pawnSupported[rank], popcount(supporters));
-      if (phalanx) score += term<Us>(W.pawnPhalanx[rank]);
+      if (supporters) health += term<Us>(W.pawnSupported[rank], popcount(supporters));
+      if (phalanx) health += term<Us>(W.pawnPhalanx[rank]);
       if (!neighbours)
-        score += term<Us>(W.pawnIsolated[!opposed]);
+        health += term<Us>(W.pawnIsolated[!opposed]);
       else if (!(neighbours & ~forward_ranks(Us, s)) && (pushLevers || (enemy & (s + Up))))
-        score += term<Us>(W.pawnBackward[!opposed]);
-      if (doubled && !supporters) score += term<Us>(W.pawnDoubled[0]);
+        health += term<Us>(W.pawnBackward[!opposed]);
+      if (doubled && !supporters) health += term<Us>(W.pawnDoubled[0]);
 
       if (doubled) continue;
       if (!stoppers) {
@@ -211,12 +221,14 @@ class Evaluation {
     entry.passed[Us] = passed;
 
     const int files = file_mask(own);
-    score += term<Us>(W.pawnIslands[0], popcount(Bitboard(files & ~(files << 1))));
-    score += term<Us>(W.pawnHoles[0], popcount(HoleZone & ~span));
+    health += term<Us>(W.pawnIslands[0], popcount(Bitboard(files & ~(files << 1))));
+    health += term<Us>(W.pawnHoles[0], popcount(HoleZone & ~span));
     for (Bitboard wing : {QueenSide, KingSide})
       if (popcount(own & wing) > popcount(enemy & wing) && !(passed & wing))
         score += term<Us>(W.pawnMajority[0]);
-    return score;
+    score += health;
+    entry.score += Us == White ? score : -score;
+    entry.structure += Us == White ? health : -health;
   }
 
   template <Color Us, PieceType Pt>
@@ -379,7 +391,6 @@ class Evaluation {
     return worth;
   }
 
-  // King terms that depend only on the pawns, the king's square and castling rights.
   template <Color Us>
   Score king_placement() {
     constexpr int KingsideRight = Us == White ? WhiteKingside : BlackKingside;
@@ -433,12 +444,10 @@ class Evaluation {
       score += term<Us>(W.kingOpposition[0]);
 
     const int danger = king_danger<Us>();
-    if (danger > 0) {
-      const Score threat(danger * danger / DangerMgDivisor, danger / DangerEgDivisor);
-      score -= threat;
-      if constexpr (Styled) threatened_[Us] = threat;
-    }
-    return score;
+    Score threat;
+    if (danger > 0) threat = Score(danger * danger / DangerMgDivisor, danger / DangerEgDivisor);
+    if constexpr (Styled) threatened_[Us] = threat + Score(std::clamp(danger, -400, 800) / 10, 0);
+    return score - threat;
   }
 
   static bool has_opposition(Square a, Square b) {
@@ -638,7 +647,7 @@ class Evaluation {
   const Position& pos_;
   PawnTable* table_;
   EvalTrace* trace_;
-  const Taste taste_;
+  const Taste& taste_;
   const Bitboard occupied_;
   Square king_[ColorNb];
   Bitboard attacks_[ColorNb][PieceTypeNb] = {};
@@ -651,7 +660,7 @@ class Evaluation {
   Score activity_[ColorNb];
 };
 
-}  // namespace
+}
 
 int game_phase(const Position& pos) {
   const int phase = popcount(pos.pieces(Knight, Bishop)) + 2 * popcount(pos.pieces(Rook)) +
@@ -659,8 +668,22 @@ int game_phase(const Position& pos) {
   return std::min(phase, PhaseMax);
 }
 
-Value evaluate_handcrafted(const Position& pos, PawnTable& pawns, Taste taste) {
-  if (taste.style == Style::Balanced) return Evaluation<false>(pos, &pawns, nullptr).run();
+Taste::Taste(const Personality& p, Color c)
+    : side(c),
+      attack(p.attack),
+      safety(p.safety),
+      activity(p.activity / 2),
+      prevention(p.prevention / 2),
+      structure(p.structure),
+      passed(p.endgames * 4 / 5),
+      ending(p.endgames / 3),
+      tension(p.complexity * 3 / 5),
+      gambit(p.sacrifices / 2) {
+  any = attack || safety || activity || prevention || structure || passed || ending || tension || gambit;
+}
+
+Value evaluate_handcrafted(const Position& pos, PawnTable& pawns, const Taste& taste) {
+  if (!taste.any) return Evaluation<false>(pos, &pawns, nullptr).run();
   return Evaluation<false, true>(pos, &pawns, nullptr, taste).run();
 }
 
@@ -668,4 +691,4 @@ Value evaluate_with_trace(const Position& pos, EvalTrace& trace) {
   return Evaluation<true>(pos, nullptr, &trace).run();
 }
 
-}  // namespace ruby
+}

@@ -13,7 +13,6 @@
 
 namespace ruby {
 
-// Everything a host application supplies to have a move chosen.
 struct MoveRequest {
   std::string fen = std::string(StartFen);
   std::vector<std::string> moves{};
@@ -47,23 +46,18 @@ struct EngineOption {
   std::vector<std::string> choices{};
 };
 
-// Host-facing layer: chooses moves and knows nothing about how they are delivered.
 class Engine {
  public:
   using InfoHandler = Search::InfoHandler;
   using DecisionHandler = std::function<void(const MoveDecision&)>;
 
-  // Book and network files that are not found as given are looked up in the home directory.
   explicit Engine(std::filesystem::path home = {});
   ~Engine();
   Engine(const Engine&) = delete;
   Engine& operator=(const Engine&) = delete;
 
-  // One-shot interface: sets the position, searches and returns the decision.
-  // The move is Move::none() when the request is invalid or the game is over.
   MoveDecision decide(const MoveRequest& request, std::string* error = nullptr);
 
-  // Incremental interface used by the UCI front end.
   bool set_position(std::string_view fen, const std::vector<std::string>& moves,
                     std::string* error = nullptr);
   const Position& position() const { return position_; }
@@ -74,7 +68,6 @@ class Engine {
   void wait();
 
   const std::vector<EngineOption>& options() const { return options_; }
-  // The message describes a rejected value or a notable side effect.
   bool set_option(std::string_view name, const std::string& value, std::string& message);
 
   void on_info(InfoHandler handler) { search_.onInfo = std::move(handler); }
@@ -105,9 +98,13 @@ class Engine {
   int bookVariety_ = 50;
   bool limitStrength_ = false;
   int rating_ = 1500;
+  Style style_ = Style::None;
+  TraitChanges traitChanges_{};
+  Humanness humanness_ = Humanness::Off;
+  HabitChanges habitChanges_{};
   Position position_;
   std::vector<EngineOption> options_;
   std::thread worker_;
 };
 
-}  // namespace ruby
+}

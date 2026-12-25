@@ -25,7 +25,6 @@ namespace {
 using std::chrono::milliseconds;
 using SteadyClock = std::chrono::steady_clock;
 
-// What one engine gets for its moves. Fields left at zero do not limit it.
 struct Limits {
   std::uint64_t nodes = 0;
   int depth = 0;
@@ -50,7 +49,6 @@ struct Settings {
   int concurrency = 1;
   int reportEvery = 20;
   std::int64_t timeMargin = 20;
-  // Time a move takes to reach the board while the clock of its player runs.
   std::int64_t delay = 0;
   bool adjudicate = true;
   bool sprt = false;
@@ -68,7 +66,6 @@ struct SideTotals {
 };
 
 struct GameResult {
-  // Points of the first competitor doubled: 0, 1 or 2.
   int points = 1;
   std::string reason;
   std::string pgnMoves;
@@ -82,7 +79,6 @@ double elo_from_score(double score) {
   return 0.0 - 400.0 * std::log10(1.0 / score - 1.0);
 }
 
-// Statistics over game pairs that share an opening with colours reversed.
 struct Tally {
   std::array<int, 5> pairs{};
   std::array<int, 3> games{};
@@ -198,7 +194,6 @@ class Match {
       client.send(prefix + (moves.empty() ? "" : " moves" + moves));
       const auto began = SteadyClock::now();
       client.send(go_command(pos.side_to_move(), side, clock, movesLeft));
-      // Without a clock, a busy computer may hold up an engine for minutes.
       const auto patience = milliseconds(limits.baseTime ? clock[std::size_t(side)] + 10000 : 1200000);
       const auto reply = client.wait_for_move(patience);
       if (settings_.delay) std::this_thread::sleep_for(milliseconds(settings_.delay));
@@ -438,7 +433,7 @@ std::optional<Settings> parse_arguments(int argc, char** argv) {
   return s;
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
   auto settings = parse_arguments(argc, argv);

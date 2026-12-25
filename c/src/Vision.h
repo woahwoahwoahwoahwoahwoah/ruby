@@ -27,7 +27,7 @@ public:
 struct Piece {
     char label = '.';
     float confidence{};
-    std::vector<cv::Point> outline; // Local 48x48 tile coordinates
+    std::vector<cv::Point> outline;
 };
 struct Board {
     Geometry geometry;
@@ -35,11 +35,11 @@ struct Board {
     std::optional<bool> whiteBelow;
     cv::Mat gray;
     int turns{};
-    cv::Mat belief; // 64x13 class probabilities
-    cv::Mat shapes; // 64x576 normalized silhouettes
+    cv::Mat belief;
+    cv::Mat shapes;
     std::array<float,64> tone{};
-    std::array<cv::Vec3b,64> ground{}; // color of each square around its piece
-    cv::Mat source; // frame this reading came from
+    std::array<cv::Vec3b,64> ground{};
+    cv::Mat source;
     Transform located;
 };
 

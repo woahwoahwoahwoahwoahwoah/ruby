@@ -8,7 +8,6 @@ namespace maia {
 
 namespace {
 
-// A line as far as it has been followed, and what the network expects of the position it has reached.
 struct Branch {
   std::vector<Board> game;
   Judgement judgement;
@@ -20,7 +19,6 @@ struct Branch {
     judgement = {};
   }
 
-  // Whether the rules end the game here. The network is only asked about positions that are played on.
   bool decided() {
     const Board& board = game.back();
     const bool stuck = board.legal_moves().empty();
@@ -34,9 +32,8 @@ struct Branch {
   }
 };
 
-}  // namespace
+}
 
-// Draws the move to play and puts it first. The replies arrive with the likeliest first.
 void Player::pick(std::vector<Reply>& replies, const Settings& settings) {
   if (settings.temperature <= 0) return;
   std::vector<double> shares;
@@ -90,14 +87,12 @@ std::optional<Move> Player::choose(Network& network, const std::vector<Board>& g
   }
   if (!exhausted()) judge(branches);
   for (std::size_t i = 0; i < branches.size(); ++i) {
-    // These are the opponent's chances.
     const Judgement& after = branches[i].judgement;
     report.candidates[i].win = after.loss;
     report.candidates[i].draw = after.draw;
     report.candidates[i].loss = after.win;
   }
 
-  // The lines go on with the moves people are likeliest to play, one half-move at a time.
   for (report.depth = 1;; ++report.depth) {
     publish(report);
     if (report.depth >= limits.depth || exhausted()) break;
@@ -115,4 +110,4 @@ std::optional<Move> Player::choose(Network& network, const std::vector<Board>& g
   return replies.front().move;
 }
 
-}  // namespace maia
+}

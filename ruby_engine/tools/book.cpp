@@ -18,9 +18,8 @@ void append(std::string& bytes, std::uint64_t value, int size) {
   for (int i = size - 1; i >= 0; --i) bytes += char(value >> (8 * i) & 0xFF);
 }
 
-}  // namespace
+}
 
-// Turns lines of moves into a Polyglot book. A line may start with its weight in the form "20:".
 int main(int argc, char** argv) {
   if (argc < 3) {
     std::printf("usage: ruby_book <lines.txt> <book.bin>\n");

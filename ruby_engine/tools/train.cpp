@@ -48,9 +48,6 @@ struct Options {
 
 using Values = std::vector<float>;
 
-// All trainable values in one array: input rows, input bias, output rows, output bias. Positions
-// labelled by tiny searches also get an offset and a stretch per output bucket. These absorb the
-// optimism of such searches and are not part of the exported network.
 struct Layout {
   int hidden;
   int inputs;
@@ -91,7 +88,6 @@ float dot(const float* a, const float* b, int size) {
   return std::accumulate(lanes, lanes + Lanes, 0.0f);
 }
 
-// Working memory of one training thread.
 struct Scratch {
   explicit Scratch(const Layout& layout)
       : gradient(layout.size()), touched(std::size_t(layout.inputs)),
@@ -123,7 +119,6 @@ class Trainer {
     for (int i = 0; i < options_.threads; ++i) scratch_.emplace_back(layout_);
   }
 
-  // Continues from an existing network of the same shape.
   bool resume() {
     std::string error;
     const auto start = Network::load(options_.initial, error);
@@ -169,7 +164,6 @@ class Trainer {
       std::fclose(file);
     }
     if (options_.correction) add_handcrafted();
-    // Records of one game are adjacent, so the held-out part is a contiguous block of games.
     heldOut_ = std::min<std::size_t>(records_.size() / 20, 200000);
     if (records_.size() < 100000) {
       std::fprintf(stderr, "too little data: %zu positions\n", records_.size());
@@ -217,7 +211,6 @@ class Trainer {
     shape.kingBuckets = options.kingBuckets;
     shape.correction = options.correction;
     shape.description = options.description;
-    // Four buckets separate castled, central, advanced and far-advanced kings.
     for (int rank = 0; rank < 8; ++rank)
       for (int file = 0; file < 4; ++file) {
         const int zone = rank >= 4 ? 3 : rank >= 2 ? 2 : file == 3 ? 1 : 0;
@@ -227,8 +220,6 @@ class Trainer {
     return shape;
   }
 
-  // Training has no use for the ply of a record, so its place holds the handcrafted evaluation that
-  // the network is to correct. Exactly known endings are never evaluated by the network.
   void add_handcrafted() {
     parallel([&](int t) {
       PawnTable pawns;
@@ -242,7 +233,6 @@ class Trainer {
     });
   }
 
-  // Maps search scores to expected results as observed in the games themselves.
   void fit_scale() {
     const std::size_t step = std::max<std::size_t>(1, records_.size() / 500000);
     const auto error = [&](double scale) {
@@ -454,7 +444,7 @@ class Trainer {
   double steps_ = 0;
 };
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
   Options options;

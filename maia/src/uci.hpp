@@ -16,17 +16,14 @@
 
 namespace maia {
 
-// Speaks UCI, with the option names of the original Maia-3 program where it has them.
 class Uci {
  public:
   Uci(std::istream& in, std::ostream& out, std::filesystem::path models);
   ~Uci();
 
-  // Follows commands until "quit" or the end of the input.
   void run();
 
  private:
-  // What a loaded model depends on.
   struct Setup {
     std::string model = "23M";
     std::string device = "Auto";
@@ -54,8 +51,6 @@ class Uci {
   Settings settings_;
   std::vector<Board> game_;
 
-  // Commands arrive on a thread of their own, so that "stop" is noticed during a calculation. It ends
-  // all searches asked for before it, which are counted for that purpose.
   std::mutex mutex_;
   std::condition_variable arrived_;
   std::deque<std::string> commands_;
@@ -63,4 +58,4 @@ class Uci {
   std::thread listener_;
 };
 
-}  // namespace maia
+}

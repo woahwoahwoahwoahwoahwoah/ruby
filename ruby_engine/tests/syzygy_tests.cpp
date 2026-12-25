@@ -30,7 +30,6 @@ constexpr int WhiteKingCode = 6;
 constexpr int WhitePawnCode = 1;
 constexpr int BlackKingCode = 14;
 
-// King and queen against king solved by brute force, as plies to mate.
 class QueenEnding {
  public:
   static constexpr int Illegal = -2;
@@ -104,8 +103,6 @@ class Bytes {
   std::vector<std::uint8_t> data;
 };
 
-// Compresses values the way the format prescribes: runs of the commonest value become pair
-// symbols, symbols get canonical Huffman codes, and codes are packed into 64-byte blocks.
 struct Compressed {
   static constexpr int BlockBits = 6;
   static constexpr int SpanBits = 7;
@@ -146,7 +143,6 @@ struct Compressed {
       at += std::size_t(nodes[std::size_t(symbol)].length);
     }
 
-    // Plain Huffman construction to obtain code lengths.
     using Item = std::pair<std::uint64_t, std::vector<int>>;
     std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
     for (std::size_t i = 0; i < nodes.size(); ++i) queue.push({nodes[i].uses + 1, {int(i)}});
@@ -161,7 +157,6 @@ struct Compressed {
       queue.push(a);
     }
 
-    // Symbols are renumbered so that longer codes have smaller numbers.
     std::vector<int> order(nodes.size());
     for (std::size_t i = 0; i < order.size(); ++i) order[i] = int(i);
     std::stable_sort(order.begin(), order.end(), [&nodes](int a, int b) {
@@ -257,7 +252,6 @@ void finish_file(Bytes& out, const std::vector<Compressed>& parts, const std::fi
     out.data.insert(out.data.end(), part.blocks.begin(), part.blocks.end());
   }
   out.align(64);
-  // The checksum is only looked at to tell complete files from unfinished downloads.
   constexpr std::uint64_t Checksum = 0x0123456789ABCDEF;
   out.put(Checksum, 8);
   out.put(Checksum, 8);
@@ -265,7 +259,6 @@ void finish_file(Bytes& out, const std::vector<Compressed>& parts, const std::fi
   file.write(reinterpret_cast<const char*>(out.data.data()), std::streamsize(out.data.size()));
 }
 
-// Placements of three different pieces up to board symmetry, in table order.
 std::vector<std::array<Square, 3>> three_piece_placements() {
   const auto slope = [](Square s) { return int(rank_of(s)) - int(file_of(s)); };
   std::vector<Square> all, below, diagonal;
@@ -297,7 +290,6 @@ void write_queen_tables(const QueenEnding& truth, const std::filesystem::path& d
   for (const auto& [queen, king, loser] : placements) {
     for (Color stm : {White, Black}) {
       const int plies = truth.plies(stm, king, queen, loser);
-      // Illegal positions may hold anything.
       results[stm].push_back(plies < 0 ? 2 : stm == White ? 4 : 0);
     }
     distances.push_back(std::max(1, truth.plies(White, king, queen, loser)));
@@ -311,7 +303,6 @@ void write_queen_tables(const QueenEnding& truth, const std::filesystem::path& d
   for (const Compressed& side : sides) side.write_sizes(wdl, 0);
   finish_file(wdl, sides, directory / "KQvK.rtbw");
 
-  // Distances are numbered by frequency, with the original values kept in a map per result.
   std::map<int, int> histogram;
   for (int d : distances) ++histogram[d];
   std::vector<int> byFrequency;
@@ -370,7 +361,6 @@ void check_searches_with_tables(const std::string& directory) {
   SearchLimits limits;
   limits.depth = 6;
 
-  // At the root the tables rank the moves; deeper, a capture leads into a stored ending.
   for (const char* fen : {"8/8/8/3k4/8/8/8/KQ6 w - - 0 1", "7k/8/8/8/8/4Pp2/4K3/8 w - - 0 1"}) {
     search.clear();
     const SearchResult result = search.run(test::position(fen), limits);
@@ -380,7 +370,6 @@ void check_searches_with_tables(const std::string& directory) {
   CHECK_EQ(int(search.run(test::position("8/8/8/3k4/8/8/8/KQ6 w - - 0 1"), limits).tbHits), 0);
   search.settings.tablebasePieces = 7;
 
-  // Too late to mate before the fifty-move rule applies, unless the rule is switched off.
   const Position late = test::position("8/8/8/3k4/8/8/8/KQ6 w - - 95 90");
   search.clear();
   const Value spoiled = search.run(late, limits).score;
@@ -397,7 +386,6 @@ void check_searches_with_tables(const std::string& directory) {
   CHECK_IN(pos.checkers() && LegalMoves(pos).size() == 0, to_fen(pos));
 }
 
-// Damaged files may be refused or give wrong values, but must not lead the decoder astray.
 void check_damaged_tables(const std::filesystem::path& directory, const char* name) {
   std::string intact;
   {
@@ -449,12 +437,10 @@ Position place(Color stm, std::initializer_list<std::pair<Piece, Square>> pieces
   return *Position::from_setup(setup);
 }
 
-// Scatters the pieces of a table name such as KRvKP over the board.
 std::optional<Position> random_ending(const std::string& name, std::mt19937& random) {
   PositionSetup setup;
   setup.sideToMove = Color(random() % 2);
   Color side = Color(random() % 2);
-  // Pawns confined to the middle ranks often attack each other en passant.
   const Bitboard pawnSquares = random() % 2 ? rank_bb(Rank4) | rank_bb(Rank5) : ~(rank_bb(Rank1) | rank_bb(Rank8));
   for (char letter : name) {
     if (letter == 'v') {
@@ -474,7 +460,6 @@ std::optional<Position> random_ending(const std::string& name, std::mt19937& ran
 
 int sign_of(int value) { return (value > 0) - (value < 0); }
 
-// Plies to the next capture, pawn move or mate according to the positions one move on.
 int distance_by_successors(const Tablebases& tables, Position& pos) {
   const LegalMoves moves(pos);
   if (!moves.size()) return pos.checkers() ? -1 : 0;
@@ -502,7 +487,7 @@ int distance_by_successors(const Tablebases& tables, Position& pos) {
   return quickestWin < 1000 ? quickestWin : draw ? 0 : slowestLoss;
 }
 
-}  // namespace
+}
 
 TEST(syzygy_tables_probe_back_every_position) {
   const TableDirectory directory;
@@ -549,7 +534,6 @@ TEST(syzygy_tables_probe_back_every_position) {
           CHECK_EQ_IN(int(*wdl), !win ? 0 : stm == White ? 2 : -2, to_fen(pos));
         }
 
-    // Only moves that keep the win may share the best rank.
     Position pos = test::position("7k/8/6K1/8/8/8/8/1Q6 w - - 0 1");
     std::vector<Move> moves;
     for (const ScoredMove& entry : LegalMoves(pos)) moves.push_back(entry.move);
@@ -570,14 +554,12 @@ TEST(syzygy_tables_probe_back_every_position) {
   check_damaged_tables(directory.path, "KQvK.rtbz");
 }
 
-// Runs with RUBY_SYZYGY set to a directory with all published tables up to some number of pieces.
 TEST(syzygy_published_tables) {
   const char* directory = std::getenv("RUBY_SYZYGY");
   if (!directory) return;
   Tablebases tables;
   CHECK(tables.open(directory) > 0);
 
-  // Results and distances confirmed with Stockfish.
   struct Known {
     const char* fen;
     int wdl;
@@ -606,7 +588,6 @@ TEST(syzygy_published_tables) {
       const int dtz = tables.probe_dtz(*pos).value();
       const int expected = distance_by_successors(tables, *pos);
       CHECK_EQ_IN(sign_of(dtz), sign_of(wdl), to_fen(*pos));
-      // Tables may round distances up by one ply.
       CHECK_IN(sign_of(expected) == sign_of(dtz) && std::abs(expected - dtz) <= 1, to_fen(*pos));
     }
   }

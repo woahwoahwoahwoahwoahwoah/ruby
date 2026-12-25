@@ -16,14 +16,12 @@ struct Step {
 
 constexpr std::array<Step, 8> KnightSteps{
     {{1, 2}, {2, 1}, {2, -1}, {1, -2}, {-1, -2}, {-2, -1}, {-2, 1}, {-1, 2}}};
-// Four straight directions, then four diagonal ones.
 constexpr std::array<Step, 8> Directions{
     {{0, 1}, {1, 0}, {0, -1}, {-1, 0}, {1, 1}, {1, -1}, {-1, -1}, {-1, 1}}};
 
 constexpr int file_of(int square) { return square & 7; }
 constexpr int rank_of(int square) { return square >> 3; }
 
-// The square a step away, or -1 beyond the edge.
 constexpr int neighbour(int square, Step step, int distance = 1) {
   const int file = file_of(square) + step.file * distance;
   const int rank = rank_of(square) + step.rank * distance;
@@ -34,7 +32,6 @@ constexpr bool runs_along(int kind, std::size_t direction) {
   return kind == Queen || kind == (direction < 4 ? Rook : Bishop);
 }
 
-// The castling rights that end once something moves from or to the square.
 constexpr int rights_tied_to(int square) {
   switch (square) {
     case 0: return 2;
@@ -47,7 +44,7 @@ constexpr int rights_tied_to(int square) {
   }
 }
 
-}  // namespace
+}
 
 std::string to_string(const Move& move) {
   std::string text;
@@ -252,4 +249,4 @@ bool Board::operator==(const Board& other) const {
          enPassant_ == other.enPassant_;
 }
 
-}  // namespace maia
+}

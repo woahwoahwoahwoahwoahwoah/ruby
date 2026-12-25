@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// The engines side by side. The one at work is marked.
 Row {
     id: root
 

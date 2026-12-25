@@ -127,4 +127,4 @@ Move parse_san(const Position& pos, std::string_view text) {
   return found;
 }
 
-}  // namespace ruby
+}

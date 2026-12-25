@@ -191,8 +191,6 @@ void ApplicationController::watch(std::stop_token stop,ScreenCapture& source) {
         const auto changes=source.wait(Clock::now()>=settled && (again || ready)?0:12);
         auto now=Clock::now();
         hidden=ownWindows();
-        // Windows animates a window that is maximized, minimized or shown as an image of its own, which
-        // no filter leaves out, so nothing is read until that has finished.
         if(auto shown=shapesOf(hidden);shown!=shapes) {
             shapes=std::move(shown);
             settled=now+350ms;
@@ -222,7 +220,6 @@ void ApplicationController::watch(std::stop_token stop,ScreenCapture& source) {
             }
             for(size_t i=0;i<boxes.size();++i) if(!(boxes[i]&displays[d]).empty()) {
                 if(again || settling || offsets[i]!=cv::Point()) touched[d]=true;
-                // Changes behind this process's windows are never reported, so those boards are polled.
                 if(poll && std::any_of(hidden.begin(),hidden.end(),[&](auto& w){
                     return w.solid && !(w.place&boxes[i]).empty();})) touched[d]=true;
             }

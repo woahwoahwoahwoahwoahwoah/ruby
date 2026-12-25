@@ -14,6 +14,7 @@ constexpr int GamesKept = 4;
 constexpr int MovesReplaced = 4;
 constexpr int PawnSteps = 2;
 constexpr int MenLost = 2;
+constexpr int MovesOfAMatch = 2;
 
 int differences(const Squares& a, const Squares& b)
 {
@@ -23,7 +24,6 @@ int differences(const Squares& a, const Squares& b)
     return count;
 }
 
-// The moves that lead from one position to the squares seen, using exactly this many.
 bool findMoves(const Position& from, const Squares& goal, int count, QList<Move>& path)
 {
     const int open = differences(from.squares, goal);
@@ -76,7 +76,6 @@ bool explain(Game& game, const Squares& seen)
 {
     if (game.now().squares == seen)
         return true;
-    // The first move shows whose turn it was.
     if (!game.turnKnown)
         return restartWithTurn(game, true, seen) || restartWithTurn(game, false, seen);
 
@@ -90,7 +89,6 @@ bool explain(Game& game, const Squares& seen)
     if (continueFrom(game, last, seen, 1) || takenBack(last - 1, last - 2) || continueFrom(game, last, seen, 2)
         || takenBack(last - 3, 0) || continueFrom(game, last, seen, 3))
         return true;
-    // A piece that hovered over a square was taken for a move, and has now been dropped elsewhere.
     for (qsizetype i = last - 1; i >= std::max<qsizetype>(0, last - MovesReplaced); --i)
         for (int count = 1; count <= 2; ++count)
             if (continueFrom(game, i, seen, count))
@@ -98,8 +96,6 @@ bool explain(Game& game, const Squares& seen)
     return restartWithTurn(game, !game.now().whiteToMove, seen);
 }
 
-// Whether a board may show the same game a few moves later: neither side has gained men or lost many, and
-// every pawn is where one of its color was, or a little further.
 bool laterOn(const Squares& before, const Squares& now)
 {
     for (const bool white : {true, false}) {
@@ -123,7 +119,6 @@ bool laterOn(const Squares& before, const Squares& now)
     return true;
 }
 
-// Squares whose color stands out from the others of their kind.
 QList<int> tinted(const std::array<QRgb, 64>& ground)
 {
     QList<int> result;
@@ -177,7 +172,6 @@ bool couldHaveMoved(const Squares& squares, int from, int to)
     return false;
 }
 
-// Most sites tint the two squares of the last move, and the piece on them has just moved.
 std::optional<Move> tintedMove(const Squares& squares, std::array<QRgb, 64> ground, bool whiteBelow)
 {
     if (!whiteBelow)
@@ -190,7 +184,6 @@ std::optional<Move> tintedMove(const Squares& squares, std::array<QRgb, 64> grou
         if (squares[from] != '.')
             continue;
         for (int to : marks) {
-            // Castling may be shown as the king moving onto its rook.
             if (squares[to] == '.' && from % 8 == 4 && from / 8 == to / 8 && (to % 8 == 0 || to % 8 == 7))
                 to = to % 8 ? to - 1 : to + 2;
             if (squares[to] == '.' || !couldHaveMoved(squares, from, to))
@@ -226,8 +219,11 @@ bool GameTracker::follow(const Squares& labels, std::optional<bool> side)
     for (qsizetype i = 0; i < m_games.size(); ++i) {
         for (const bool below : {m_games[i].whiteBelow, !m_games[i].whiteBelow}) {
             Game game = m_games[i];
+            const qsizetype played = game.moves.size();
             if ((side && *side != below) || !explain(game, oriented(labels, below)))
                 continue;
+            if (isStart(labels) && played >= MovesOfAMatch)
+                game.match = ++m_matches;
             game.whiteBelow = below;
             m_games.removeAt(i);
             m_games.prepend(game);
@@ -285,8 +281,6 @@ GameTracker::Start GameTracker::begin(const Sight& sight, QString& fault)
     }
     if (games.isEmpty())
         return Impossible;
-    // Pawns and castling kings show which way up the board is when their move is marked. Failing that, it
-    // has not been turned around if this is still a game already known.
     if (games.size() > 1 && marked.size() == 1)
         games = marked;
     if (games.size() > 1 && later.size() == 1)
@@ -294,11 +288,25 @@ GameTracker::Start GameTracker::begin(const Sight& sight, QString& fault)
     if (games.size() > 1)
         return SideUnknown;
 
-    m_games.removeIf([&](const Game& known) { return oriented(sight.labels, known.whiteBelow) == known.now().squares; });
-    m_games.prepend(games.first());
+    Game& game = games.first();
+    const auto same = [&](const Game& known) { return oriented(sight.labels, known.whiteBelow) == known.now().squares; };
+    const auto known = std::find_if(m_games.begin(), m_games.end(), [&](const Game& other) {
+        return same(other) || laterOn(other.now().squares, game.now().squares);
+    });
+    const int reread = isStart(sight.labels) ? 0 : m_reread;
+    m_reread = 0;
+    game.match = known != m_games.end() ? known->match : reread ? reread : ++m_matches;
+    m_games.removeIf(same);
+    m_games.prepend(game);
     if (m_games.size() > GamesKept)
         m_games.removeLast();
     return Begun;
+}
+
+void GameTracker::reread()
+{
+    m_reread = m_games.isEmpty() ? 0 : m_games.first().match;
+    m_games.clear();
 }
 
 bool GameTracker::isStart(const Squares& labels)

@@ -9,17 +9,16 @@ using namespace Qt::StringLiterals;
 
 namespace {
 constexpr auto Format = "ruby-engine-config"_L1;
-constexpr int Version = 1;
+constexpr int Version = 2;
 constexpr EngineKind Kinds[] = {EngineKind::Ruby, EngineKind::Stockfish, EngineKind::Maia};
 
 struct Field {
-    enum Type { Flag, Whole, Real, Word, Place };
+    enum Type { Flag, Whole, Real, Word, Place, Profiles };
 
     QString name;
     Type type = Flag;
     double least = 0;
     double most = 0;
-    // The only numbers or words to choose from, if there are such. A place is saved as a number and written as a word.
     QVariantList choices;
     bool orZero = false;
 };
@@ -31,15 +30,34 @@ QString tr(const char* text)
 
 QList<Field> fieldsOf(EngineKind engine)
 {
+    static const QVariantList styles{u"off"_s, u"solid"_s, u"balanced"_s, u"aggressive"_s, u"tactical"_s, u"positional"_s, u"defensive"_s,
+                                     u"creative"_s, u"universal"_s, u"endgame"_s, u"attacking"_s, u"counterattacking"_s, u"practical"_s};
     const EngineTraits traits = traitsOf(engine);
     QList<Field> fields{
         {.name = u"rating"_s, .type = Field::Whole, .least = double(traits.lowestRating), .most = double(traits.highestRating), .orZero = true},
-        {.name = u"style"_s, .type = Field::Place, .choices = {u"off"_s, u"solid"_s, u"balanced"_s, u"aggressive"_s}},
+        {.name = u"style"_s, .type = Field::Place, .choices = styles},
+        {.name = u"profiles"_s, .type = Field::Profiles, .choices = styles},
+        {.name = u"humanization"_s, .type = Field::Place,
+         .choices = {u"off"_s, u"minimal"_s, u"subtle"_s, u"natural"_s, u"moderate"_s, u"strong"_s, u"custom"_s}},
+        {.name = u"variation"_s, .type = Field::Place, .choices = {u"off"_s, u"low"_s, u"moderate"_s, u"high"_s, u"custom"_s}},
+        {.name = u"variationAmount"_s, .type = Field::Whole, .least = 5, .most = 100},
+        {.name = u"variationEvery"_s, .type = Field::Whole, .choices = {0, 1, 2, 3, 5}},
+        {.name = u"seed"_s, .type = Field::Whole, .least = 1, .most = 999999},
+        {.name = u"countdown"_s},
+        {.name = u"countdownDisplay"_s, .type = Field::Place, .choices = {u"delayed"_s, u"immediate"_s}},
+        {.name = u"automaticDelay"_s},
+        {.name = u"pace"_s, .type = Field::Place, .choices = {u"instant"_s, u"fast"_s, u"natural"_s, u"deliberate"_s, u"slow"_s}},
+        {.name = u"delay"_s, .type = Field::Whole, .least = 1, .most = 60},
+        {.name = u"shortestDelay"_s, .type = Field::Whole, .most = 60},
+        {.name = u"longestDelay"_s, .type = Field::Whole, .least = 1, .most = 60},
         {.name = u"explainable"_s},
         {.name = u"simpleWins"_s},
         {.name = u"varied"_s},
         {.name = u"variety"_s, .type = Field::Whole, .least = 10, .most = 100},
         {.name = u"threads"_s, .type = Field::Whole, .most = 1024}};
+    for (const ruby::Habit& habit : ruby::Habits)
+        if (engine != EngineKind::Maia || habit.value != &ruby::Humanization::timeVariation)
+            fields << Field{.name = keyOf(habit.name), .type = Field::Whole, .most = double(habit.most)};
     if (engine == EngineKind::Maia)
         return fields << Field{.name = u"model"_s, .type = Field::Word, .choices = {u"5M"_s, u"23M"_s, u"79M"_s}}
                       << Field{.name = u"device"_s, .type = Field::Word, .choices = {u"Auto"_s, u"CPU"_s, u"GPU"_s}}
@@ -57,10 +75,45 @@ QList<Field> fieldsOf(EngineKind engine)
     return fields;
 }
 
+std::optional<QVariant> profilesFrom(const QJsonValue& value, const QVariantList& styles)
+{
+    if (!value.isObject())
+        return {};
+    QVariantMap profiles;
+    const QJsonObject changed = value.toObject();
+    for (auto style = changed.begin(); style != changed.end(); ++style) {
+        const qsizetype place = styles.indexOf(QVariant(style.key()));
+        if (place <= int(ruby::Style::None) || !style->isObject())
+            return {};
+        QVariantMap parts;
+        const QJsonObject changes = style->toObject();
+        for (auto part = changes.begin(); part != changes.end(); ++part) {
+            const auto trait = std::ranges::find(ruby::Traits, part.key(), [](const ruby::Trait& known) { return keyOf(known.name); });
+            const double number = part->toDouble(NAN);
+            if (trait == ruby::Traits.end() || !(number >= trait->least && number <= 100) || number != std::floor(number))
+                return {};
+            parts[part.key()] = int(number);
+        }
+        profiles[QString::number(place)] = parts;
+    }
+    return profiles;
+}
+
+QJsonObject writtenProfiles(const QVariantMap& profiles, const QVariantList& styles)
+{
+    QJsonObject written;
+    for (auto style = profiles.begin(); style != profiles.end(); ++style)
+        if (const QVariantMap parts = style->toMap(); !parts.isEmpty())
+            written[styles.value(style.key().toInt()).toString()] = QJsonObject::fromVariantMap(parts);
+    return written;
+}
+
 QString wanted(const Field& field)
 {
     if (field.type == Field::Flag)
         return tr("“%1” must be true or false.").arg(field.name);
+    if (field.type == Field::Profiles)
+        return tr("“%1” must name styles with the parts changed in them, like {\"solid\": {\"kingSafety\": 80}}.").arg(field.name);
     if (!field.choices.isEmpty()) {
         QStringList choices;
         for (const QVariant& choice : field.choices)
@@ -84,6 +137,8 @@ std::optional<QVariant> valueOf(const Field& field, const QJsonValue& value)
             return {};
         return field.type == Field::Word ? field.choices[place] : QVariant(int(place));
     }
+    case Field::Profiles:
+        return profilesFrom(value, field.choices);
     case Field::Whole:
     case Field::Real:
         break;
@@ -137,6 +192,7 @@ QByteArray writeConfig(EngineKind engine, const QVariantMap& values)
         case Field::Real: settings[field.name] = value.toDouble(); break;
         case Field::Word: settings[field.name] = value.toString(); break;
         case Field::Place: settings[field.name] = field.choices.value(value.toInt()).toString(); break;
+        case Field::Profiles: settings[field.name] = writtenProfiles(value.toMap(), field.choices); break;
         }
     }
     return QJsonDocument(QJsonObject{{"format"_L1, Format}, {"version"_L1, Version}, {"engine"_L1, idOf(engine)}, {"settings"_L1, settings}})
@@ -166,7 +222,6 @@ EngineConfig readConfig(EngineKind engine, const QByteArray& json)
             return {{}, wanted(*field)};
         values[field->name] = *value;
     }
-    // The file may come from a computer with more processors.
     if (values.contains(u"threads"_s))
         values[u"threads"_s] = std::min(values[u"threads"_s].toInt(), processors());
     return {values, {}};

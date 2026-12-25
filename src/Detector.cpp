@@ -89,8 +89,6 @@ void Detector::open()
     m_pulse.start();
 }
 
-// Stopping waits for the engine's threads, so it happens away from the UI. Windows lets a process
-// duplicate a display only once, so a restart has to wait for the old engine to be gone.
 void Detector::close()
 {
     m_pulse.stop();

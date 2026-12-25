@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -12,7 +11,7 @@
 #include "chess/position.hpp"
 #include "endgame/syzygy.hpp"
 #include "engine/evaluation.hpp"
-#include "engine/strength.hpp"
+#include "engine/judgement.hpp"
 #include "engine/time_manager.hpp"
 #include "engine/transposition_table.hpp"
 #include "neural/network.hpp"
@@ -51,18 +50,15 @@ struct SearchSettings {
   int tablebaseDepth = 1;
   int tablebasePieces = 7;
   bool tablebaseFiftyMoveRule = true;
-  int rating = 0;  // The rating to play at, 0 for full strength.
-  Style style = Style::Balanced;
-  // Moves of each side up to which combinations are seen, 0 for no limit. Beyond them the search goes
-  // on, but only follows quiet moves and exchanges under way.
+  int rating = 0;
+  Personality personality;
+  Humanization humanization;
   int tacticalVision = 0;
 };
 
 struct RootMove;
 class Worker;
 
-// Owns the shared table and one worker per thread. A search runs on the calling thread, which
-// acts as the main worker, plus threads - 1 helpers that share only the transposition table.
 class Search {
  public:
   using InfoHandler = std::function<void(const SearchInfo&)>;
@@ -73,34 +69,25 @@ class Search {
   Search(const Search&) = delete;
   Search& operator=(const Search&) = delete;
 
-  // Blocks until the search finishes. Without a legal move the result has only a score.
   SearchResult run(const Position& pos, const SearchLimits& limits);
 
-  // The two calls below may come from any thread while run() is active.
   void stop() { stop_.store(true, std::memory_order_relaxed); }
   void ponderhit();
 
-  // Arms the stop and ponder flags; call before handing run() to another thread.
   void prepare(const SearchLimits& limits);
 
-  // run() may return before all helpers have come to rest. This waits for them, as does every
-  // function that changes what they share; settings must not be changed before.
   void wait();
 
   void clear();
-  // Fixes the misjudgements that go with a rating, which otherwise differ from game to game.
-  void seed(std::uint64_t value) { random_.seed(value); }
-  // These two return false and change nothing when memory runs out.
+  void seed(std::uint64_t value);
   bool set_hash(std::size_t megabytes);
   bool set_threads(int count);
   int threads() const { return int(workers_.size()); }
 
-  // Null selects the handcrafted evaluation. Starts with the built-in network, if there is one.
   void set_network(std::shared_ptr<const Network> network);
   const std::shared_ptr<const Network>& network() const { return network_; }
   Value static_evaluation(const Position& pos) const;
 
-  // Endgame tables are optional. Returns the number of tables found in the directories.
   int open_tablebases(const std::string& directories);
   const syzygy::Tablebases& tablebases() const { return tablebases_; }
 
@@ -114,8 +101,7 @@ class Search {
   std::uint64_t total_nodes() const;
   std::uint64_t total_tb_hits() const;
   double take_best_move_changes();
-  const Worker& best_worker() const;
-  const RootMove& misjudge(const std::vector<RootMove>& roots);
+  Worker& best_worker();
   void rank_roots(const Position& pos, std::vector<RootMove>& roots);
 
   TranspositionTable table_;
@@ -131,12 +117,16 @@ class Search {
   bool prepared_ = false;
   std::uint64_t reportedNodes_ = 0;
   SearchLimits limits_;
-  Handicap handicap_;
   int lines_ = 1;
-  Value styleOffset_ = 0;
-  std::mt19937_64 random_{std::random_device{}()};
+  double reach_ = 0;
+  Taste taste_;
+  Value drawCost_ = 0;
+  Key tasteKey_ = 0;
+  Value tasteOffset_ = 0;
+  std::uint64_t seed_ = 0;
+  bool seedFixed_ = false;
   TimeManager clock_;
   Value previousScore_ = ValueNone;
 };
 
-}  // namespace ruby
+}

@@ -5,7 +5,6 @@
 #include <QPointer>
 #include <QQuickPaintedItem>
 
-// Traces the pieces of one board, each side in a color of its own.
 class PieceMarks : public QQuickPaintedItem {
     Q_OBJECT
     QML_ELEMENT

@@ -25,12 +25,10 @@ Settings {
     property int windowWidth: 1080
     property int windowHeight: 660
 
-    // New settings go to the end. Where Qt finds one missing, it saves the defaults of all that follow it.
     property bool advisor: true
     property bool advisorOnBoard: true
     property bool advisorSeveral: true
     property int advisorMoves: 3
-    // What all engines shared before each had settings of its own. Only EngineSettings still reads them, to start from.
     property int advisorSeconds: 10
     property int advisorDepth: 0
     property int advisorThreads: 0
@@ -42,7 +40,6 @@ Settings {
     property bool streamerMode: false
     property bool hideToTray: true
 
-    // One of Advisor's engines. The first, Ruby's own, is the default.
     property int advisorEngine: 0
 
     function restoreDefaults() {

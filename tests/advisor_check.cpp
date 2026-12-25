@@ -277,9 +277,30 @@ void checkTracker()
         check(game.follow(out.squares), u"a second move by the same side is accepted"_s);
         equal(game.game()->now().whiteToMove, false, u"and the turn follows from it"_s);
     }
+    {
+        GameTracker game;
+        begun(game, sight(start.squares));
+        const int first = game.game()->match;
+        const Position later = play(start, {"e2e4", "c7c5"});
+        game.follow(later.squares);
+        equal(game.game()->match, first, u"moves belong to the match"_s);
+        const Position missed = play(later, {"g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3"});
+        begun(game, sight(missed.squares));
+        equal(game.game()->match, first, u"also when some were missed"_s);
+        game.reread();
+        begun(game, sight(missed.squares));
+        equal(game.game()->match, first, u"and when the user says which side is at the bottom"_s);
+        begun(game, sight(start.squares));
+        const int second = game.game()->match;
+        check(second > first, u"the initial position begins another match"_s);
+        game.follow(play(start, {"d2d4"}).squares);
+        equal(game.game()->match, second, u"which goes on"_s);
+        check(game.follow(missed.squares) && game.game()->match == first, u"while the earlier one can still be picked up"_s);
+        begun(game, sight(at(u"8/8/4k3/8/8/4K3/4P3/8 w - - 0 1"_s).squares));
+        check(game.game()->match > second, u"an unrelated position is a match of its own"_s);
+    }
 }
 
-// Each line holds one position of a game from another implementation: FEN, legal moves, move, notation.
 void checkGames(const QString& path)
 {
     QFile file(path);
@@ -310,19 +331,18 @@ void checkGames(const QString& path)
         games.last() << QPair(position, fields[2]);
     }
 
-    // Followed as a screen would show them: mostly every move, sometimes two or three at once, sometimes a
-    // move taken back, sometimes the board turned around.
     QRandomGenerator random(20261223);
     std::array<int, 4> seen{}, wrong{};
     int recovered = 0;
     qint64 slowest = 0;
     for (const auto& game : std::as_const(games)) {
         GameTracker tracker;
-        bool below = random.bounded(2), right = true;
+        bool below = random.bounded(2), right = true, wayKnown = true;
         begun(tracker, sight(game.first().first.squares, below));
         for (qsizetype i = 0; i < game.size() - 1;) {
             const int roll = int(random.bounded(100));
-            const qsizetype next = roll < 6 && i > 0 ? i - 1 : std::min<qsizetype>(game.size() - 1, i + (roll < 85 ? 1 : roll < 97 ? 2 : 3));
+            const qsizetype next = roll < 6 && i > 0 && wayKnown ? i - 1
+                                 : std::min<qsizetype>(game.size() - 1, i + (roll < 85 ? 1 : roll < 97 ? 2 : 3));
             if (random.bounded(40) == 0)
                 below = !below;
             const Position& truth = game[next].first;
@@ -341,6 +361,7 @@ void checkGames(const QString& path)
                 recovered += matches;
             }
             right = matches;
+            wayKnown = step < 3;
             i = next;
             if (!followed) {
                 begun(tracker, sight(truth.squares, below));
@@ -354,7 +375,6 @@ void checkGames(const QString& path)
                 "by a later move, slowest %.1f ms\n", wrong[0], seen[0], wrong[1], seen[1], wrong[2], seen[2], wrong[3],
                 seen[3], recovered, slowest / 1e6);
     equal(wrong[0] + wrong[1] + wrong[2], 0, u"up to two moves are always followed correctly"_s);
-    // One piece moving twice looks the same as moving once, so three moves can pass for two.
     check(wrong[3] * 8 < seen[3], u"three moves are mostly followed correctly"_s);
 }
 
@@ -388,27 +408,57 @@ Game played(const QString& fen, const QStringList& moves)
     return game;
 }
 
+constexpr int Natural = int(ruby::Humanness::Natural), Strong = int(ruby::Humanness::Strong), Custom = Strong + 1;
+
+int number(ruby::Style style)
+{
+    return int(style);
+}
+
 QVariantMap play(const QVariantMap& changes = {})
 {
-    QVariantMap values{{"rating", 0}, {"style", Taste::NoStyle}, {"explainable", false}, {"simpleWins", false}, {"variety", 0},
+    QVariantMap values{{"rating", 0}, {"style", 0}, {"humanization", 0}, {"explainable", false}, {"simpleWins", false}, {"variety", 0},
                        {"vision", 0}, {"seconds", 10}, {"depth", 0}, {"threads", 1}, {"hash", 64}, {"skill", 20}, {"opponent", 0},
                        {"model", "23M"}, {"device", "Auto"}, {"temperature", 0.}, {"topShare", 1.}, {"history", true}};
     values.insert(changes);
     return values;
 }
 
-// What each engine is told for the settings of the user.
+EngineTask askedFor(EngineKind engine, const Game& game, const QVariantMap& changes, int wanted = 3, int match = 0)
+{
+    const EngineSettings settings = settingsOf(engine, play(changes));
+    const Persona persona = varied(settings.persona, settings.variation, int(engine), match);
+    return taskFor(engine, settings, persona, momentOf(game, persona), game, wanted);
+}
+
+QString told(const EngineTask& task, const QString& option)
+{
+    const auto found = std::find_if(task.options.begin(), task.options.end(), [&](const auto& entry) { return entry.first == option; });
+    return found == task.options.end() ? QString() : found->second;
+}
+
+QList<Game> variousGames()
+{
+    QList<Game> games;
+    for (const char* fen : {"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                            "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+                            "r2q1rk1/pp2bppp/2n1bn2/3p4/3P4/2NBBN2/PP3PPP/R2Q1RK1 w - - 0 12",
+                            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 14",
+                            "2rq1rk1/pb1n1ppN/4p3/1pb5/3P1Pn1/P1N5/1PQ1B1PP/R1B2RK1 b - - 0 16",
+                            "r1bq1rk1/3nbppp/p2p1n2/1pp1p3/P2PP3/2P2N1P/1PBN1PP1/R1BQR1K1 b - - 1 21",
+                            "8/pp3k2/2p2p2/3p2p1/3P2P1/2P2P2/PP3K2/8 w - - 0 32", "8/5k2/3r1p2/1R4p1/6P1/5K2/5P2/8 w - - 4 41",
+                            "4rrk1/pp1n3p/3q2pQ/2p1pb2/2PP4/2P3N1/P2B2PP/4RRK1 b - - 7 19",
+                            "8/2k5/3p4/p2P1p2/P2P1P2/8/3K4/8 w - - 0 47"})
+        games << played(QString(fen), {});
+    return games;
+}
+
 void checkSettings()
 {
     using enum EngineKind;
     const Game start = played(Position::initial().fen(), {}), late = played(u"8/5k2/8/8/3K4/8/5P2/8 w - - 0 60"_s, {});
-    const auto ask = [&](EngineKind engine, const QVariantMap& changes, int wanted = 3) {
-        return taskFor(engine, settingsOf(engine, play(changes)), start, wanted);
-    };
-    const auto told = [](const EngineTask& task, const QString& option) {
-        const auto found = std::find_if(task.options.begin(), task.options.end(), [&](const auto& entry) { return entry.first == option; });
-        return found == task.options.end() ? QString() : found->second;
-    };
+    const int solid = number(ruby::Style::Solid);
+    const auto ask = [&](EngineKind engine, const QVariantMap& changes, int wanted = 3) { return askedFor(engine, start, changes, wanted); };
 
     struct Case { EngineKind engine; QVariantMap changes; const char* option; const char* value; };
     for (const auto& [engine, changes, option, value] : std::initializer_list<Case>{
@@ -416,9 +466,16 @@ void checkSettings()
              {Ruby, {{"rating", 1800}}, "UCI_LimitStrength", "true"},
              {Ruby, {{"rating", 1800}}, "UCI_Elo", "1800"},
              {Ruby, {{"rating", 9999}}, "UCI_Elo", "3000"},
-             {Ruby, {}, "Playing Style", "Balanced"},
-             {Ruby, {{"style", Taste::Solid}}, "Playing Style", "Solid"},
-             {Ruby, {{"style", Taste::Aggressive}}, "Playing Style", "Aggressive"},
+             {Ruby, {}, "King Safety", "0"},
+             {Ruby, {{"style", solid}}, "King Safety", "60"},
+             {Ruby, {{"style", solid}, {"kingSafety", 85}}, "King Safety", "85"},
+             {Ruby, {{"style", solid}, {"kingSafety", 85}}, "King Attack", "-30"},
+             {Ruby, {{"kingSafety", 85}}, "King Safety", "0"},
+             {Ruby, {}, "Consistency", "0"},
+             {Ruby, {{"humanization", Natural}}, "Consistency", "-25"},
+             {Ruby, {{"humanization", Natural}, {"consistency", 10}}, "Consistency", "-25"},
+             {Ruby, {{"humanization", Custom}, {"consistency", 10}}, "Consistency", "-90"},
+             {Ruby, {{"humanization", Natural}}, "Move Imperfection", "35"},
              {Ruby, {{"vision", 3}}, "Tactical Vision", "3"},
              {Ruby, {{"skill", 4}}, "Skill Level", ""},
              {Stockfish, {}, "UCI_LimitStrength", "false"},
@@ -444,15 +501,12 @@ void checkSettings()
 
     equal(ask(Ruby, {}).lines, 3, u"as many moves as wanted"_s);
     equal(ask(Ruby, {{"explainable", true}}).lines, 5, u"more to choose from when moves are to be clear"_s);
-    equal(ask(Ruby, {{"style", Taste::Solid}}).lines, 3, u"Ruby Engine sees to the style itself"_s);
-    equal(ask(Ruby, {{"style", Taste::Balanced}}).lines, 5, u"but a balance has to be found among its moves"_s);
-    equal(ask(Stockfish, {{"style", Taste::Solid}}).lines, 5, u"for Stockfish the style is a matter of choice"_s);
+    equal(ask(Ruby, {{"style", solid}, {"humanization", Natural}}).lines, 3, u"Ruby Engine sees to the persona itself"_s);
+    equal(ask(Stockfish, {{"style", solid}}).lines, 5, u"for Stockfish the style is a matter of choice"_s);
     equal(ask(Stockfish, {}).lines, 3, u"and without one there is nothing to choose"_s);
     equal(ask(Ruby, {{"rating", 1500}}, 1).lines, 4, u"enough to show the move picked at a rating"_s);
     equal(ask(Stockfish, {{"skill", 4}}, 1).lines, 4, u"or at a lower skill level"_s);
-    equal(ask(Stockfish, {{"rating", 1800}, {"style", Taste::Solid}, {"vision", 2}}).lines, 4, u"but none more, which would make it weaker"_s);
-    equal(told(ask(Stockfish, {{"rating", 1800}}, 5), u"UCI_Elo"_s), u"1900"_s, u"a fifth one to show is made up for"_s);
-    equal(told(ask(Stockfish, {{"rating", 3190}}, 5), u"UCI_Elo"_s), u"3190"_s, u"as far as Stockfish's scale goes"_s);
+    equal(ask(Stockfish, {{"rating", 1800}, {"style", solid}, {"vision", 2}}).lines, 4, u"but none more, which would make it weaker"_s);
     equal(ask(Stockfish, {{"rating", 1320}}, 1).lines, 4, u"Stockfish's lowest rating"_s);
     equal(ask(Stockfish, {{"rating", 1000}}, 1).lines, 10, u"below it Stockfish picks from more moves"_s);
     equal(ask(Stockfish, {{"rating", 1000}}).depth, 1, u"and looks no further than it needs to"_s);
@@ -460,12 +514,253 @@ void checkSettings()
     equal(ask(Stockfish, {{"rating", 2800}, {"depth", 3}}).depth, 3, u"but never beyond the depth limit"_s);
     equal(ask(Stockfish, {{"vision", 3}}).glance, 5, u"three moves of each side are five half-moves until ours is answered"_s);
     equal(ask(Stockfish, {}).glance, 0, u"no limit to what tactics are seen"_s);
-    equal(taskFor(Stockfish, settingsOf(Stockfish, play({{"rating", 1000}})), late, 3).lines, int(late.now().moves().size()),
-          u"never more moves than there are"_s);
-    equal(told(taskFor(Maia, settingsOf(Maia, play({{"variety", 80}})), late, 3), u"Temperature"_s), u"0"_s,
-          u"variety ends with the opening"_s);
-    check(holdsBack(Ruby, settingsOf(Ruby, play({{"rating", 1500}}))) && !holdsBack(Ruby, settingsOf(Ruby, play())),
-          u"an engine that plays at a rating has its say only at the end"_s);
+    equal(askedFor(Stockfish, late, {{"rating", 1000}}).lines, int(late.now().moves().size()), u"never more moves than there are"_s);
+    equal(told(askedFor(Maia, late, {{"variety", 80}}), u"Temperature"_s), u"0"_s, u"variety ends with the opening"_s);
+    const auto waits = [](EngineKind engine, const QVariantMap& changes) {
+        const EngineSettings settings = settingsOf(engine, play(changes));
+        return holdsBack(engine, settings, settings.persona);
+    };
+    check(waits(Ruby, {{"rating", 1500}}) && waits(Stockfish, {{"humanization", Natural}}) && !waits(Ruby, {{"style", solid}}),
+          u"an engine that will not name its best move has its say only at the end"_s);
+    equal(ask(Ruby, {{"seconds", 0}}).seconds, 0., u"analysis without limit"_s);
+    check(ask(Ruby, {{"seconds", 0}, {"humanization", Natural}}).seconds > 0, u"has one all the same when only the end counts"_s);
+}
+
+void checkHumanization()
+{
+    using enum EngineKind;
+    const QList<Game> games = variousGames();
+    const auto spread = [&](EngineKind engine, const QVariantMap& changes, const QString& option, int wanted = 3) {
+        QStringList values;
+        for (const Game& game : games)
+            values << told(askedFor(engine, game, changes, wanted), option);
+        values.removeDuplicates();
+        values.sort();
+        return values;
+    };
+    equal(spread(Stockfish, {{"rating", 1800}}, u"UCI_LimitStrength"_s).join(u' '), u"true"_s, u"Stockfish keeps to its rating"_s);
+    equal(spread(Stockfish, {{"rating", 1800}}, u"Skill Level"_s).join(u' '), u"3"_s, u"and to the skill that it stands for"_s);
+    equal(spread(Stockfish, {{"rating", 1800}}, u"Skill Level"_s, 5).join(u' '), u"3 4"_s, u"a fifth move to show is made up for"_s);
+    equal(spread(Stockfish, {{"skill", 19}}, u"Skill Level"_s, 5).join(u' '), u"19"_s, u"as far as its scale goes"_s);
+    check(spread(Stockfish, {{"rating", 1800}, {"humanization", Custom}, {"consistency", 0}}, u"Skill Level"_s).size() > 2,
+          u"the skill varies with the form"_s);
+    check(spread(Maia, {{"rating", 1800}, {"humanization", Strong}}, u"SelfElo"_s).size() > 5, u"so does the rating of Maia-3"_s);
+    for (const auto& [rating, asked] : {std::pair(1200, u"1550"_s), {1500, u"1850"_s}, {1900, u"2425"_s}, {2500, u"2600"_s}})
+        equal(spread(Maia, {{"rating", rating}, {"humanization", Custom}, {"moveImperfection", 100}}, u"SelfElo"_s).join(u' '), asked,
+              u"which makes up for drawing freely at %1"_s.arg(rating));
+    equal(spread(Maia, {{"rating", 1500}, {"temperature", 1}, {"humanization", Custom}, {"moveImperfection", 100}}, u"SelfElo"_s).join(u' '),
+          u"1500"_s, u"unless it did so anyway"_s);
+    QSet<double> times, fixed;
+    for (const Game& game : games) {
+        times << askedFor(Stockfish, game, {{"humanization", Natural}}).seconds;
+        fixed << askedFor(Stockfish, game, {}).seconds;
+        check(askedFor(Stockfish, game, {{"humanization", Strong}}).seconds <= 10, u"never more than the time set"_s);
+    }
+    check(times.size() > 5 && fixed.size() == 1, u"varied effort is varied time"_s);
+
+    for (const EngineKind engine : {Stockfish, Maia}) {
+        double sum = 0;
+        int count = 0, slips = 0;
+        for (int match = 0; match < 60; ++match) {
+            for (const Game& game : games) {
+                const EngineTask task = askedFor(engine, game, {{"rating", 1800}, {"humanization", Natural}}, 1, match);
+                const double level = engine == Maia ? (told(task, u"SelfElo"_s).toInt() - 54) / 200. - 6
+                                                    : told(task, u"Skill Level"_s).toInt() - 0.45 * (task.lines - 4);
+                const bool slip = level < 1.25;
+                slips += slip;
+                if (!slip)
+                    sum += level;
+                count += !slip;
+            }
+        }
+        check(std::abs(sum / count - 3) < 0.3, u"%1 plays near its rating on average: %2"_s.arg(traitsOf(engine).name).arg(sum / count));
+        check(slips > 3 && slips < 30, u"with an inaccuracy now and then: %1 in 600"_s.arg(slips));
+    }
+    const auto same = [&](EngineKind engine) {
+        const QVariantMap changes{{"rating", 1800}, {"humanization", Strong}};
+        return std::all_of(games.begin(), games.end(), [&](const Game& game) {
+            return askedFor(engine, game, changes).options == askedFor(engine, game, changes).options;
+        });
+    };
+    check(same(Ruby) && same(Stockfish) && same(Maia), u"the same position is asked about in the same way"_s);
+}
+
+void checkEffects()
+{
+    using enum EngineKind;
+    const QList<Game> games = variousGames();
+    const auto print = [&](EngineKind engine, const QVariantMap& changes) {
+        const EngineSettings settings = settingsOf(engine, play(changes));
+        QString text;
+        QTextStream out(&text);
+        for (int match = 0; match < 12; ++match) {
+            const Persona persona = varied(settings.persona, settings.variation, int(engine), match);
+            for (const Game& game : games) {
+                const Moment moment = momentOf(game, persona);
+                const EngineTask task = taskFor(engine, settings, persona, moment, game, 1);
+                for (const auto& [name, value] : task.options)
+                    out << name << value;
+                const Leeway leeway = leewayLeft(engine, settings, persona, moment);
+                out << task.lines << task.seconds << task.depth << leeway.error << leeway.slip << leeway.sense << leeway.most;
+                const Taste taste = tasteLeft(engine, settings, persona, moment);
+                for (const ruby::Trait& trait : ruby::Traits)
+                    out << taste.personality.*trait.value;
+            }
+        }
+        return text;
+    };
+    for (const EngineKind engine : {Ruby, Stockfish, Maia}) {
+        const QString name = traitsOf(engine).name;
+        const QVariantMap styled{{"style", number(ruby::Style::Balanced)}, {"rating", engine == Maia ? 1500 : 0}};
+        for (const ruby::Trait& trait : ruby::Traits) {
+            QVariantMap other = styled;
+            other[keyOf(trait.name)] = 77;
+            check(print(engine, other) != print(engine, styled), u"%1 heeds %2"_s.arg(name, keyOf(trait.name)));
+        }
+        QVariantMap human{{"humanization", Custom}, {"rating", engine == Maia ? 1500 : 0}};
+        const ruby::Humanization natural = ruby::humanization_of(ruby::Humanness::Natural);
+        for (const ruby::Habit& habit : ruby::Habits)
+            human[keyOf(habit.name)] = natural.*habit.value;
+        equal(print(engine, human) == print(engine, {{"humanization", Natural}, {"rating", human["rating"]}}), true,
+              u"a preset is a set of values like any other"_s);
+        for (const ruby::Habit& habit : ruby::Habits) {
+            QVariantMap other = human;
+            other[keyOf(habit.name)] = habit.most * 9 / 10;
+            const bool counts = print(engine, other) != print(engine, human);
+            equal(counts, engine != Maia || habit.value != &ruby::Humanization::timeVariation, u"%1 heeds %2"_s.arg(name, keyOf(habit.name)));
+        }
+    }
+}
+
+void checkVariation()
+{
+    const Persona solid{ruby::personality_of(ruby::Style::Solid), ruby::humanization_of(ruby::Humanness::Natural), 1};
+    const auto distance = [](const Persona& a, const Persona& b) {
+        int sum = 0;
+        for (const ruby::Trait& trait : ruby::Traits)
+            sum += std::abs(a.personality.*trait.value - b.personality.*trait.value);
+        return sum;
+    };
+    const auto meet = [&](const Variation& variation, int match, int engine = 0) { return varied(solid, variation, engine, match); };
+
+    check(meet({}, 0).personality == solid.personality && meet({}, 5).habits == solid.habits, u"without variation the persona stays as set up"_s);
+    check(meet({}, 0).seed != meet({}, 1).seed, u"but no two matches go wrong alike"_s);
+    QList<double> average;
+    for (const int amount : Variation::Levels) {
+        double sum = 0;
+        for (int match = 0; match < 200; ++match) {
+            const Persona persona = meet({.amount = amount, .seed = 7}, match);
+            sum += distance(persona, solid);
+            for (const ruby::Trait& trait : ruby::Traits) {
+                const int value = persona.personality.*trait.value, usual = solid.personality.*trait.value;
+                check(value >= trait.least && value <= 100 && std::abs(value - usual) <= 50, u"no persona goes to extremes"_s);
+            }
+        }
+        average << sum / 200;
+    }
+    check(average[0] == 0 && average[1] > 10 && average[2] > 1.5 * average[1] && average[3] > 1.3 * average[2],
+          u"the levels differ: %1, %2, %3"_s.arg(average[1]).arg(average[2]).arg(average[3]));
+
+    const Variation often{.amount = 60, .every = 1, .seed = 42}, seldom{.amount = 60, .every = 3, .seed = 42};
+    check(meet(often, 4) == meet(often, 4), u"a seed always brings the same persona"_s);
+    check(meet(often, 4) != meet({.amount = 60, .seed = 43}, 4) && meet(often, 4).personality != meet(often, 4, 1).personality,
+          u"another seed or engine another one"_s);
+    Variation later = often;
+    later.since = 10;
+    check(meet(later, 13) == meet(often, 3), u"the order starts with the match the seed was set in"_s);
+    for (int match = 0; match < 12; ++match) {
+        const bool changes = meet(often, match).personality != meet(often, match + 1).personality;
+        const bool changesSeldom = meet(seldom, match).personality != meet(seldom, match + 1).personality;
+        check(changes && changesSeldom == ((match + 1) % 3 == 0), u"personas change when they should"_s);
+    }
+    const Variation whenever{.amount = 60, .every = 0, .seed = 42};
+    QSet<int> stays;
+    for (int match = 0, stay = 1; match < 200; ++match, ++stay) {
+        if (meet(whenever, match).personality == meet(whenever, match + 1).personality)
+            continue;
+        stays << stay;
+        stay = 0;
+    }
+    check(stays == QSet<int>{1, 2, 3, 4, 5}, u"a random interval is one to five matches"_s);
+    check(moodsOf({}, 0, 3).isEmpty(), u"nothing to tell without variation"_s);
+    int told = 0;
+    for (int match = 0; match < 50; ++match)
+        told += !moodsOf(often, 0, match).isEmpty();
+    check(told > 40, u"most personas can be told apart in words"_s);
+}
+
+void checkTiming()
+{
+    using enum EngineKind;
+    const QList<Game> games = variousGames();
+    const auto recommended = [](EngineKind engine, const QVariantMap& changes, double calculation = 0) {
+        return recommendedDelay(engine, settingsOf(engine, play(changes)), calculation);
+    };
+    const auto usual = [](EngineKind engine, const QVariantMap& changes) {
+        return usualDelay(engine, settingsOf(engine, play(changes)));
+    };
+    const auto delays = [&](EngineKind engine, const QVariantMap& changes, double calculation = 0) {
+        const EngineSettings settings = settingsOf(engine, play(changes));
+        QList<double> result;
+        for (const Game& game : games)
+            result << delayFor(engine, settings, momentOf(game, settings.persona), calculation);
+        return result;
+    };
+    const QVariantMap rated{{"rating", 1500}};
+    for (int pace = MoveTiming::Instant; pace < MoveTiming::Slow; ++pace)
+        check(usual(Maia, {{"rating", 1500}, {"pace", pace}}) < usual(Maia, {{"rating", 1500}, {"pace", pace + 1}}),
+              u"every pace is slower than the last"_s);
+    equal(recommended(Ruby, {{"rating", 1500}, {"pace", MoveTiming::Slow}, {"automaticDelay", false}, {"delay", 25}}),
+          recommended(Ruby, rated), u"a recommendation does not follow what has been chosen instead of it"_s);
+    check(recommended(Maia, rated) < recommended(Ruby, rated), u"the engine counts"_s);
+    check(recommended(Ruby, rated) < recommended(Ruby, {{"rating", 2500}}), u"so does the rating"_s);
+    check(recommended(Ruby, rated) < recommended(Ruby, {{"rating", 1500}, {"humanization", Strong}}), u"and the humanization"_s);
+    check(recommended(Ruby, {}) > 10, u"no countdown ends before an engine that takes ten seconds"_s);
+    check(recommended(Maia, rated, 9) > 9, u"or before one that has lately been that slow"_s);
+
+    const QList<double> automatic = delays(Ruby, rated);
+    check(*std::ranges::max_element(automatic) > 1.5 * *std::ranges::min_element(automatic), u"positions get different times"_s);
+    check(automatic[3] > automatic[0] && automatic[3] > automatic[7], u"tactics more than the first move or a plain ending"_s);
+    check(delays(Ruby, rated) == automatic, u"and always the same one"_s);
+    for (const double delay : delays(Stockfish, {{"rating", 1500}, {"pace", MoveTiming::Slow}, {"humanization", Strong}, {"shortestDelay", 6}, {"longestDelay", 9}}))
+        check(delay >= 6 && delay <= 9, u"the limits hold"_s);
+    const QVariantMap manual{{"automaticDelay", false}, {"delay", 7}};
+    for (const double delay : delays(Ruby, manual))
+        equal(delay, 7., u"a time set by hand"_s);
+    QVariantMap human = manual;
+    human["humanization"] = Natural;
+    const QList<double> varied = delays(Ruby, human);
+    check(QSet<double>(varied.begin(), varied.end()).size() > 5, u"varies with a person"_s);
+
+    for (const EngineKind engine : {Ruby, Stockfish, Maia})
+        for (const Game& game : games) {
+            const EngineTask plain = askedFor(engine, game, {{"humanization", Natural}});
+            for (const auto display : {MoveTiming::Delayed, MoveTiming::Immediate}) {
+                const EngineTask timed = askedFor(engine, game, {{"humanization", Natural}, {"countdown", true}, {"countdownDisplay", display},
+                                                                 {"pace", MoveTiming::Slow}, {"delay", 60}});
+                check(plain.options == timed.options && plain.position == timed.position && plain.lines == timed.lines
+                          && plain.seconds == timed.seconds && plain.depth == timed.depth, u"the engine is asked the same with a countdown"_s);
+            }
+        }
+
+    const auto each = [](const Game& game, const QVariantMap& changes) {
+        const EngineSettings settings = settingsOf(Ruby, play(changes));
+        return delaysFor(Ruby, settings, game, momentOf(game, settings.persona));
+    };
+    for (const Game& game : games) {
+        const QHash<QString, double> own = each(game, rated);
+        QSet<QString> legal;
+        for (const Move& move : game.now().moves())
+            legal << move.uci();
+        equal(QSet<QString>(own.keyBegin(), own.keyEnd()) == legal, true, u"every move has a countdown of its own"_s);
+        check(own == each(game, rated), u"and always the same one"_s);
+        for (const double delay : each(game, {{"rating", 1500}, {"humanization", Strong}, {"shortestDelay", 3}, {"longestDelay", 6}}))
+            check(delay >= 3 && delay <= 6, u"within the limits"_s);
+        for (const double delay : each(game, manual))
+            equal(delay, 7., u"or the time set by hand"_s);
+    }
+    const QHash<QString, double> first = each(games[3], rated);
+    check(QSet<double>(first.begin(), first.end()).size() > 3, u"moves that do not suggest themselves take longer"_s);
 }
 
 EngineLine candidate(int score, const QString& moves, bool mate = false)
@@ -473,11 +768,16 @@ EngineLine candidate(int score, const QString& moves, bool mate = false)
     return {.depth = 14, .score = {mate, score}, .moves = moves.split(u' ')};
 }
 
-// Configurations as files: each engine reads its own back unchanged and refuses everything else.
 void checkConfigs()
 {
     constexpr EngineKind kinds[] = {EngineKind::Ruby, EngineKind::Stockfish, EngineKind::Maia};
-    const QVariantMap set{{"rating", 1750}, {"style", Taste::Aggressive}, {"explainable", true}, {"simpleWins", true}, {"varied", true},
+    const QVariantMap profiles{{"3", QVariantMap{{"kingAttack", 90}, {"complexity", -5}}}, {"12", QVariantMap{{"originality", 40}}}};
+    const QVariantMap set{{"rating", 1750}, {"style", number(ruby::Style::Counterattacking)}, {"profiles", profiles}, {"humanization", Custom},
+                          {"moveImperfection", 11}, {"thinkingTimeVariation", 12}, {"consistency", 13}, {"riskTolerance", 14},
+                          {"mistakeFrequency", 15}, {"blunderPrevention", 16}, {"openingFamiliarity", 17}, {"endgamePrecision", 18},
+                          {"tacticalAwareness", 19}, {"performanceVariation", 20}, {"variation", 4}, {"variationAmount", 45},
+                          {"variationEvery", 3}, {"seed", 4711}, {"countdown", true}, {"countdownDisplay", 1}, {"automaticDelay", false}, {"pace", 3}, {"delay", 8},
+                          {"shortestDelay", 2}, {"longestDelay", 25}, {"explainable", true}, {"simpleWins", true}, {"varied", true},
                           {"variety", 30}, {"vision", 3}, {"seconds", 5}, {"depth", 12}, {"threads", 1}, {"hash", 128}, {"skill", 7},
                           {"opponent", 2100}, {"model", "79M"}, {"device", "CPU"}, {"temperature", 0.7}, {"topShare", 0.85}, {"history", false}};
     const auto changed = [&](EngineKind engine, const auto& change) {
@@ -494,7 +794,7 @@ void checkConfigs()
         check(!config.values && config.fault.contains(name), u"%1 refuses “%2”: %3"_s.arg(idOf(engine), name, config.fault));
     };
 
-    const QHash<EngineKind, qsizetype> sizes{{EngineKind::Ruby, 11}, {EngineKind::Stockfish, 12}, {EngineKind::Maia, 13}};
+    const QHash<EngineKind, qsizetype> sizes{{EngineKind::Ruby, 34}, {EngineKind::Stockfish, 35}, {EngineKind::Maia, 35}};
     for (const EngineKind engine : kinds) {
         const EngineConfig own = readConfig(engine, writeConfig(engine, set));
         check(own.values && own.fault.isEmpty(), u"%1 reads its own file: %2"_s.arg(idOf(engine), own.fault));
@@ -513,9 +813,27 @@ void checkConfigs()
         refuses(engine, u"rating"_s, 1500.5);
         refuses(engine, u"rating"_s, u"1500"_s);
         refuses(engine, u"style"_s, u"wild"_s);
+        refuses(engine, u"humanization"_s, u"total"_s);
+        refuses(engine, u"mistakeFrequency"_s, 26);
+        refuses(engine, u"variationEvery"_s, 4);
+        refuses(engine, u"seed"_s, 0);
+        refuses(engine, u"countdown"_s, 5);
+        refuses(engine, u"countdownDisplay"_s, u"sometimes"_s);
+        refuses(engine, u"longestDelay"_s, 0);
+        refuses(engine, u"profiles"_s, 3);
+        refuses(engine, u"profiles"_s, QJsonObject{{"wild", QJsonObject{{"kingAttack", 90}}}});
+        refuses(engine, u"profiles"_s, QJsonObject{{"off", QJsonObject{{"kingAttack", 90}}}});
+        refuses(engine, u"profiles"_s, QJsonObject{{"solid", QJsonObject{{"courage", 90}}}});
+        refuses(engine, u"profiles"_s, QJsonObject{{"solid", QJsonObject{{"kingAttack", 101}}}});
+        refuses(engine, u"profiles"_s, QJsonObject{{"solid", QJsonObject{{"originality", -1}}}});
         refuses(engine, u"explainable"_s, 1);
         refuses(engine, u"strength"_s, 1500);
-        check(!changed(engine, [](QJsonObject& root) { root["version"] = 2; }).values, u"a newer format is refused"_s);
+        check(!changed(engine, [](QJsonObject& root) { root["version"] = 3; }).values, u"a newer format is refused"_s);
+        const EngineConfig old = changed(engine, [](QJsonObject& root) {
+            root["version"] = 1;
+            root["settings"] = QJsonObject{{"rating", 1500}, {"style", "aggressive"}, {"explainable", true}, {"variety", 80}};
+        });
+        check(old.values && old.values->size() == 4 && old.values->value("style") == number(ruby::Style::Aggressive), u"an older file still works"_s);
         check(!changed(engine, [](QJsonObject& root) { root["engine"] = "fritz"; }).values, u"an unknown engine is refused"_s);
         check(!changed(engine, [](QJsonObject& root) { root.remove("format"); }).values, u"another kind of file is refused"_s);
         check(!changed(engine, [](QJsonObject& root) { root.remove("settings"); }).values, u"a file without settings is refused"_s);
@@ -526,10 +844,10 @@ void checkConfigs()
     refuses(EngineKind::Ruby, u"skill"_s, 7);
     refuses(EngineKind::Ruby, u"model"_s, u"23M"_s);
     refuses(EngineKind::Maia, u"vision"_s, 3);
+    refuses(EngineKind::Maia, u"thinkingTimeVariation"_s, 30);
     refuses(EngineKind::Maia, u"model"_s, u"24M"_s);
     refuses(EngineKind::Maia, u"temperature"_s, 9);
     refuses(EngineKind::Stockfish, u"hash"_s, 100);
-    // Only the name of the engine changed: the settings give it away.
     QByteArray disguised = writeConfig(EngineKind::Ruby, set);
     check(!readConfig(EngineKind::Maia, disguised.replace("\"ruby\"", "\"maia-3\"")).values, u"a file under a false name is refused"_s);
     for (const QByteArray& json : {QByteArray(), QByteArray("{"), QByteArray("[]"), QByteArray("null"), QByteArray("\0\xff\x01", 3),
@@ -537,15 +855,15 @@ void checkConfigs()
         check(!readConfig(EngineKind::Ruby, json).values, u"a damaged file is refused"_s);
 }
 
-// Which move is recommended, given what an engine has found.
 void checkChoice()
 {
     const MoveChooser chooser(QCoreApplication::applicationDirPath() + u"/engines/ruby.bin"_s);
     const Game start = played(Position::initial().fen(), {});
     const auto choose = [&](const Game& game, const QList<EngineLine>& lines, const Taste& taste = {}, const QString& book = {},
                             const QString& best = {}, const QList<EngineLine>& glance = {}) {
-        return chooser.choose(game, {.lines = lines, .glance = glance, .best = best}, taste, book);
+        return chooser.choose(game, {.lines = lines, .glance = glance, .best = best}, taste, {}, book);
     };
+    const auto fondOf = [](ruby::Style style) { return Taste{.personality = ruby::personality_of(style)}; };
     const auto expect = [](const MoveChoice& choice, const char* move, MoveChoice::Reason reason, const QString& what) {
         equal(choice.lines.value(0).moves.value(0), QString(move), what);
         equal(int(choice.reason), int(reason), what + u", and why"_s);
@@ -570,7 +888,6 @@ void checkChoice()
     expect(choose(start, openings, {}, {}, u"d2d4"_s), "d2d4", MoveChoice::HeldBack, u"a move the engine chose below its strength"_s);
     check(choose(start, {}).lines.isEmpty(), u"nothing comes from nothing"_s);
 
-    // White can win the pawn on d5, but loses the queen to it after two more moves.
     const QList<EngineLine> looks{candidate(140, u"d1d5"_s), candidate(20, u"g1f3"_s)};
     const QList<EngineLine> found{candidate(25, u"g1f3 g8f6"_s), candidate(10, u"b1c3 g8f6"_s), candidate(-600, u"d1d5 c7c6"_s)};
     const Game trap = played(u"rnbqkbnr/ppp1pppp/8/3p4/8/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2"_s, {});
@@ -588,7 +905,6 @@ void checkChoice()
     const QList<EngineLine> either{candidate(37, u"d5e6 d7e6 g5e6 e8e6 b3e6 a6e6"_s), candidate(33, u"g2f1 a6b6 d5e6 d7e6 g5e6 e8e6"_s)};
     expect(choose(capture, either, {.explainable = true}), "d5e6", MoveChoice::EnginesBest, u"a plain capture rather than a move back"_s);
 
-    // White is a rook up and can trade the other one.
     const Game won = played(u"3rk3/5ppp/8/8/8/8/5PPP/R2R2K1 w - - 0 30"_s, {});
     const QString hunt = u"d1e1 e8f8 a1a7 d8d2 e1e7 d2f2"_s, trade = u"d1d8 e8d8 g2g3 d8e7 g1g2 e7e6"_s;
     const QList<EngineLine> wins{candidate(620, hunt), candidate(590, trade)};
@@ -604,34 +920,70 @@ void checkChoice()
     const QList<EngineLine> ahead{candidate(520, u"a1a7 g7g6 h2h3 h7h5 g1h2 e8f8"_s), candidate(518, u"a1d1 g7g6 h2h3 h7h5 g1h2 e8f8"_s)};
     expect(choose(pawn, ahead, {.simpleWins = true}), "a1a7", MoveChoice::EnginesBest, u"a pawn for nothing is no complication"_s);
 
-    // White may castle, and later send a knight towards the king.
     const Game early = played(u"r1bq1rk1/ppp1bppp/2np1n2/4p3/2B1P3/2NP1N1P/PPP2PP1/R1BQK2R w KQ - 0 7"_s, {});
-    expect(choose(early, {candidate(20, u"a2a3 a7a6"_s), candidate(12, u"e1g1 a7a6"_s)}, {.style = Taste::Solid}), "e1g1",
-           MoveChoice::MoreSolid, u"a solid plan"_s);
+    expect(choose(early, {candidate(20, u"a2a3 a7a6"_s), candidate(12, u"e1g1 a7a6"_s)}, fondOf(ruby::Style::Solid)), "e1g1",
+           MoveChoice::InStyle, u"a solid plan"_s);
     const Game middle = played(u"r2q1rk1/pp2bppp/2n1bn2/3p4/3P4/2NBBN2/PP3PPP/R2Q1RK1 w - - 0 12"_s, {});
     const QList<EngineLine> plans{candidate(20, u"a2a3 a7a6"_s), candidate(12, u"f3g5 a7a6"_s)};
     expect(choose(middle, plans), "a2a3", MoveChoice::EnginesBest, u"the engine's plan without a style"_s);
-    expect(choose(middle, plans, {.style = Taste::Aggressive}), "f3g5", MoveChoice::MoreAggressive, u"an aggressive plan"_s);
-    expect(choose(middle, plans, {.style = Taste::Solid}), "a2a3", MoveChoice::EnginesBest, u"which a solid player leaves alone"_s);
-    expect(choose(middle, plans, {.style = Taste::Balanced}), "a2a3", MoveChoice::EnginesBest, u"and a balanced one finds too dear"_s);
-    expect(choose(middle, {plans[0], candidate(18, u"f3g5 a7a6"_s)}, {.style = Taste::Balanced}), "f3g5", MoveChoice::BetterBalanced,
-           u"unless it costs next to nothing"_s);
+    expect(choose(middle, plans, fondOf(ruby::Style::Aggressive)), "f3g5", MoveChoice::InStyle, u"an aggressive plan"_s);
+    expect(choose(middle, plans, fondOf(ruby::Style::Solid)), "a2a3", MoveChoice::EnginesBest, u"which a solid player leaves alone"_s);
+    expect(choose(middle, {plans[0], candidate(-30, u"f3g5 a7a6"_s)}, fondOf(ruby::Style::Attacking)), "a2a3", MoveChoice::EnginesBest,
+           u"and even an attacking one, when it costs too much"_s);
 
-    // What Maia-3 answers: how many people play a move, and what they can expect of it.
     const auto popular = [](double likelihood, int outlook, const QString& moves) {
         EngineLine line = candidate(outlook, moves);
         line.likelihood = likelihood;
         return line;
     };
     const EngineLine quiet = popular(0.4, 60, u"a2a3 a7a6"_s);
-    const Taste aggressive{.style = Taste::Aggressive};
-    expect(choose(middle, {quiet, popular(0.25, 40, u"f3g5 a7a6"_s)}, aggressive), "f3g5", MoveChoice::MoreAggressive, u"a move many people play"_s);
+    const Taste aggressive = fondOf(ruby::Style::Aggressive);
+    expect(choose(middle, {quiet, popular(0.25, 40, u"f3g5 a7a6"_s)}, aggressive), "f3g5", MoveChoice::InStyle, u"a move many people play"_s);
     expect(choose(middle, {quiet, popular(0.05, 40, u"f3g5 a7a6"_s)}, aggressive), "a2a3", MoveChoice::EnginesBest, u"not one that few play"_s);
-    expect(choose(middle, {quiet, popular(0.35, -90, u"f3g5 a7a6"_s)}, aggressive), "a2a3", MoveChoice::EnginesBest,
-           u"nor one that spoils the game"_s);
+    for (const int outlook : {-90, 210})
+        expect(choose(middle, {quiet, popular(0.35, outlook, u"f3g5 a7a6"_s)}, aggressive), "a2a3", MoveChoice::EnginesBest,
+               u"nor one that changes the outcome"_s);
+    const QString waits = u"a2a3 a7a6 h2h3 a6a5"_s, attacksLater = u"h2h3 a7a6 f3g5 a6a5"_s;
+    expect(choose(middle, {candidate(20, waits), candidate(14, attacksLater)}, aggressive), "h2h3", MoveChoice::InStyle,
+           u"an attack an engine has planned"_s);
+    expect(choose(middle, {popular(0.4, 60, waits), popular(0.35, 55, attacksLater)}, aggressive), "a2a3", MoveChoice::EnginesBest,
+           u"is more than people foresee"_s);
+
+    const QList<EngineLine> wide{candidate(30, u"a2a3 a7a6"_s), candidate(22, u"h2h3 a7a6"_s), candidate(5, u"d1d2 a7a6"_s),
+                                 candidate(-40, u"b2b3 a7a6"_s), candidate(-400, u"d3h7 g8h7"_s)};
+    const auto err = [&](Leeway leeway, const QList<EngineLine>& lines) {
+        QHash<QString, int> played;
+        for (int i = 0; i < 100; ++i) {
+            leeway.chance = ruby::Chance(quint64(i));
+            ++played[chooser.choose(middle, {.lines = lines, .best = lines[0].moves[0]}, {}, leeway, {}).lines[0].moves[0]];
+        }
+        return played;
+    };
+    equal(err({}, wide).value(u"a2a3"_s), 100, u"no error, no other move"_s);
+    const auto rough = err({.error = 20, .most = 100}, wide), rougher = err({.error = 50, .most = 100}, wide);
+    check(rough[u"a2a3"_s] < 95 && rougher[u"a2a3"_s] < rough[u"a2a3"_s], u"the rougher the comparison, the more often another move"_s);
+    check(rough[u"h2h3"_s] > rough[u"d1d2"_s] && rough[u"d1d2"_s] > rough[u"b2b3"_s], u"a small error more often than a big one"_s);
+    equal(err({.error = 300, .most = 100}, wide).value(u"d3h7"_s), 0, u"and never one that costs too much"_s);
+    check(err({.error = 300}, wide).value(u"d3h7"_s) > 0, u"unless nothing is to be prevented"_s);
+    const auto slips = err({.slip = true, .most = 100}, wide);
+    equal(slips.value(u"a2a3"_s) + slips.value(u"h2h3"_s), 0, u"an inaccuracy that is due costs something"_s);
+    equal(slips.value(u"d3h7"_s), 0, u"but not everything"_s);
+    const QList<EngineLine> only{candidate(30, u"a2a3 a7a6"_s), candidate(-120, u"h2h3 a7a6"_s)};
+    equal(err({.error = 60, .sense = 1}, only).value(u"a2a3"_s), 100, u"the only good move is found by whoever senses the moment"_s);
+    check(err({.error = 60, .sense = 0}, only).value(u"a2a3"_s) < 100, u"and missed by others"_s);
+    const QList<EngineLine> drawn{popular(0.1, -300, u"d3h7 g8h7"_s), popular(0.4, 60, u"a2a3 a7a6"_s), popular(0.2, 80, u"h2h3 a7a6"_s)};
+    expect(chooser.choose(middle, {.lines = drawn, .best = u"d3h7"_s}, {}, {.most = 100}, {}), "a2a3", MoveChoice::Spared,
+           u"people blunder, unless that is to be prevented"_s);
+    expect(chooser.choose(middle, {.lines = drawn, .best = u"d3h7"_s}, {}, {}, {}), "d3h7", MoveChoice::EnginesBest, u"which is up to the user"_s);
+    const QList<EngineLine> common{popular(0.3, 60, u"a2a3 a7a6"_s), popular(0.4, -300, u"d3h7 g8h7"_s)};
+    expect(chooser.choose(middle, {.lines = common, .best = u"a2a3"_s}, {}, {.most = 100}, {}), "d3h7", MoveChoice::EnginesBest,
+           u"and play no better than most of them"_s);
+    expect(chooser.choose(middle, {.lines = wide, .best = u"b2b3"_s}, {}, {.most = 100}, {}), "b2b3", MoveChoice::HeldBack,
+           u"an engine that holds back picks for itself"_s);
+    expect(chooser.choose(middle, {.lines = wide, .best = u"d3h7"_s}, {}, {.most = 100}, {}), "b2b3", MoveChoice::Spared,
+           u"and is held to what may be lost, not to its best"_s);
 }
 
-// Process numbers are used again, so the parent's number alone does not make a process ours.
 QList<DWORD> childProcesses(const QString& program)
 {
     QList<DWORD> result;
@@ -705,7 +1057,7 @@ struct Bench {
         QMetaObject::invokeMethod(engine, [this, next] { engine->analyze(next); });
         return task;
     }
-    quint64 analyze(const QString& fen, int lines, int seconds, int depth = 0)
+    quint64 analyze(const QString& fen, int lines, double seconds, int depth = 0)
     {
         return analyze({.position = u"fen "_s + fen, .options = {{u"Threads"_s, u"2"_s}, {u"Hash"_s, u"32"_s}},
                         .lines = lines, .seconds = seconds, .depth = depth});
@@ -736,12 +1088,11 @@ QString introductionOf(const QString& program)
 
 const QString Middle = u"r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"_s;
 
-EngineTask asked(EngineKind engine, const QString& fen, int wanted, const QVariantMap& changes)
+EngineTask asked(EngineKind engine, const QString& fen, int wanted, const QVariantMap& changes, int match = 0)
 {
-    return taskFor(engine, settingsOf(engine, play(changes)), played(fen, {}), wanted);
+    return askedFor(engine, played(fen, {}), changes, wanted, match);
 }
 
-// What an engine that calculates must find, and how it obeys its limits.
 void checkCalculation(Bench& bench, EngineKind engine)
 {
     struct Known { const char* fen; const char* best; int mate; };
@@ -785,7 +1136,6 @@ void checkCalculation(Bench& bench, EngineKind engine)
         equal(bench.reports.last().lines.value(0).depth, 8, u"depth limit"_s);
     }
 
-    // Playing below its strength, the engine answers soon, with one of its candidates, and not always the best.
     const EngineTraits traits = traitsOf(engine);
     QList<QVariantMap> handicaps{{{"rating", traits.lowestRating}}, {{"rating", 1500}}, {{"rating", 2400}}};
     if (engine == EngineKind::Stockfish)
@@ -793,7 +1143,7 @@ void checkCalculation(Bench& bench, EngineKind engine)
     for (const QVariantMap& handicap : std::as_const(handicaps)) {
         int others = 0;
         for (int i = 0; i < 12; ++i) {
-            const quint64 id = bench.analyze(asked(engine, Middle, 1, handicap));
+            const quint64 id = bench.analyze(asked(engine, Middle, 1, handicap, i));
             check(bench.wait(20000, [&] { return bench.finished(id); }), u"an answer below full strength"_s);
             const EngineReport& report = bench.reports.last();
             check(std::any_of(report.lines.begin(), report.lines.end(), [&](auto& line) { return line.moves[0] == report.best; }),
@@ -809,16 +1159,14 @@ void checkCalculation(Bench& bench, EngineKind engine)
         check(bench.reports.last().glance.size() == 5 && bench.reports.last().glance[0].depth == 3, u"the first look is kept"_s);
 }
 
-// Maia-3 answers with the moves people are likely to play, which depend on what it is told about them.
 void checkMaia(Bench& bench)
 {
     using enum EngineKind;
-    const auto answer = [&](const QString& fen, const QVariantMap& changes) {
-        const quint64 id = bench.analyze(asked(Maia, fen, 5, changes));
+    const auto answer = [&](const QString& fen, const QVariantMap& changes, int match = 0) {
+        const quint64 id = bench.analyze(asked(Maia, fen, 5, changes, match));
         check(bench.wait(40000, [&] { return bench.finished(id); }), u"Maia-3 answers"_s);
         return bench.reports.last();
     };
-    // Black attacks f2 and White can win at once. Beginners often miss it.
     const QString scholar = u"r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"_s;
     QList<double> mate;
     for (const int rating : {600, 1500, 2600}) {
@@ -840,9 +1188,11 @@ void checkMaia(Bench& bench)
     equal(answer(Middle, {{"rating", 1500}}).best, usual.best, u"without temperature the likeliest move is played"_s);
     QSet<QString> drawn, narrow;
     for (int i = 0; i < 25; ++i) {
-        drawn << answer(Middle, {{"rating", 1500}, {"temperature", 1.5}}).best;
-        narrow << answer(Middle, {{"rating", 1500}, {"temperature", 1.5}, {"topShare", 0.05}}).best;
+        drawn << answer(Middle, {{"rating", 1500}, {"temperature", 1.5}}, i).best;
+        narrow << answer(Middle, {{"rating", 1500}, {"temperature", 1.5}, {"topShare", 0.05}}, i).best;
     }
+    const QVariantMap chancy{{"rating", 1500}, {"temperature", 1.5}};
+    equal(answer(Middle, chancy, 3).best, answer(Middle, chancy, 3).best, u"but the same position in the same match gets the same answer"_s);
     check(drawn.size() >= 3, u"temperature varies the moves"_s);
     equal(int(narrow.size()), 1, u"a small share leaves only the likeliest"_s);
     check(answer(Middle, {{"rating", 1500}, {"opponent", 2600}}).lines[0].likelihood != usual.lines[0].likelihood,
@@ -873,7 +1223,6 @@ void checkEngine(const QString& program)
         checkCalculation(bench, engine);
     check(childProcesses(program) == processes, u"other settings keep the process"_s);
 
-    // Thirty positions in quick succession: only the last may be answered to the end.
     bench.reports.clear();
     Position position = Position::initial();
     QRandomGenerator random(7);
@@ -900,7 +1249,6 @@ void checkEngine(const QString& program)
     check(ordered, u"answers never go back to an earlier position"_s);
     check(legal, u"every answer fits the position it is for"_s);
 
-    // The engine is taken away, in the middle of a search if it is one that searches on.
     quint64 id = bench.analyze(Middle, 3, 0);
     bench.wait(2000, [&] { return bench.reports.last().task == id; });
     for (const DWORD process : childProcesses(program))
@@ -926,7 +1274,6 @@ void checkEngine(const QString& program)
     check(bench.wait(3000, [&] { return childProcesses(program).isEmpty(); }), u"no process is left behind"_s);
 }
 
-// One engine takes over from another, as when the user chooses a different one in the settings.
 void checkSwitch(const QStringList& programs)
 {
     Bench bench;
@@ -962,7 +1309,6 @@ void checkSwitch(const QStringList& programs)
     equal(int(bench.interruptions.size() + bench.failures.size()), 0, u"switching is not taken for a crash"_s);
 }
 
-// Runs the engine until this program is ended by force, as Ruby could be.
 int hold(const QString& program)
 {
     Bench bench;
@@ -988,7 +1334,6 @@ void checkForcedEnd(const QString& self, const QString& program)
     CloseHandle(engine);
 }
 
-// A stand-in that misbehaves on purpose. It is this same program, told how by its first argument's file name.
 int misbehave(const QString& manner)
 {
     QTextStream in(stdin), out(stdout);
@@ -1084,6 +1429,10 @@ int main(int argc, char* argv[])
     checkTracker();
     checkParser();
     checkSettings();
+    checkHumanization();
+    checkEffects();
+    checkVariation();
+    checkTiming();
     checkConfigs();
     checkChoice();
     QStringList engines;

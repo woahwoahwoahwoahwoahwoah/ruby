@@ -94,7 +94,6 @@ struct ScreenCapture::Output {
         if(result==DXGI_ERROR_WAIT_TIMEOUT) return;
         check(result);
         if(meta.LastPresentTime.QuadPart!=0) {
-            // Until something is presented the duplicated surface is blank.
             ComPtr<ID3D11Texture2D> texture;
             if(SUCCEEDED(resource.As(&texture))) keep(texture.Get());
             UINT size=0;
@@ -114,7 +113,6 @@ struct ScreenCapture::Output {
 };
 
 namespace {
-// Collects this process's solid windows and tells whether any of its windows covers essential.
 bool ownPixelsIn(const std::vector<cv::Rect>& essential,std::vector<cv::Rect>& solid) {
     struct Query {
         const std::vector<cv::Rect>& essential;
@@ -172,7 +170,6 @@ struct ScreenCapture::Magnifier {
         if(host) DestroyWindow(host);
         MagUninitialize();
     }
-    // Hidden windows are listed too, so a window is already filtered when it first appears.
     void hideOwnWindows() {
         std::pair<std::vector<HWND>,HWND> list{{},host};
         EnumWindows([](HWND window,LPARAM data)->BOOL {
@@ -198,7 +195,6 @@ struct ScreenCapture::Magnifier {
             SetWindowPos(view,nullptr,0,0,size.width,size.height,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
         }
         pixels.create(area.size(),CV_8UC4);
-        // Windows now and then reports success for a frame it has not drawn yet.
         for(int attempt=0;attempt<4;++attempt) {
             target=&pixels;
             const BOOL ok=MagSetWindowSource(view,{area.x,area.y,area.br().x,area.br().y});

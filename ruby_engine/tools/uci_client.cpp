@@ -22,17 +22,15 @@ namespace {
 using std::chrono::milliseconds;
 using SteadyClock = std::chrono::steady_clock;
 
-// Handles are inheritable while a child is being created, so creation is serialised.
 std::mutex creationMutex;
 
-// Existing files are started by their full path; anything else is left to the system.
 std::string command_line(const std::string& command) {
   std::error_code ignored;
   if (!std::filesystem::is_regular_file(command, ignored)) return command;
   return '"' + std::filesystem::absolute(command).string() + '"';
 }
 
-}  // namespace
+}
 
 #ifdef _WIN32
 
@@ -68,7 +66,6 @@ Subprocess::Subprocess(const std::string& command) : native_(std::make_unique<Na
     CloseHandle(childOutput);
     if (!started_) return;
 
-    // The job ends the child if this process disappears without cleaning up.
     native_->process = info.hProcess;
     native_->job = CreateJobObjectA(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
@@ -280,4 +277,4 @@ std::optional<UciReply> UciClient::wait_for_move(milliseconds timeout) {
   }
 }
 
-}  // namespace ruby
+}

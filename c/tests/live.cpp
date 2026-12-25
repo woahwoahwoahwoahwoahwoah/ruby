@@ -111,7 +111,6 @@ int main(int argc,char** argv) {
         std::cout<<"Move "<<GetTickCount64()-move<<" ms, match "<<ok<<std::endl;
         until(1200,[]{return false;});
         {
-            // Another program's capture has to show the overlay, and show it clear of every piece.
             sight::ChessPieceRecognizer recognizer("assets/chess-tiles-v2.onnx");
             sight::Geometry whole;
             whole.toScreen=sight::Transform(60,0,0,0,60,0,0,0,1);

@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
 
-// The shape is wrapped because a Shape takes its drawing for its natural size, which a control's size depends on.
 Item {
     id: root
 

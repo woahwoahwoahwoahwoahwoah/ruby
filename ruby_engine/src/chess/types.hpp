@@ -35,7 +35,6 @@ enum Piece : int {
 enum File : int { FileA, FileB, FileC, FileD, FileE, FileF, FileG, FileH, FileNb };
 enum Rank : int { Rank1, Rank2, Rank3, Rank4, Rank5, Rank6, Rank7, Rank8, RankNb };
 
-// clang-format off
 enum Square : int {
   A1, B1, C1, D1, E1, F1, G1, H1,
   A2, B2, C2, D2, E2, F2, G2, H2,
@@ -48,7 +47,6 @@ enum Square : int {
   NoSquare,
   SquareNb = 64
 };
-// clang-format on
 
 enum Direction : int {
   North = 8,
@@ -111,7 +109,6 @@ constexpr bool is_decisive(Value v) { return is_win(v) || is_loss(v); }
 
 enum class MoveType : int { Normal, Promotion, EnPassant, Castling };
 
-// Default-initialised moves are left unset so that move buffers cost nothing to create.
 class Move {
  public:
   constexpr Move() = default;
@@ -147,4 +144,4 @@ struct ScoredMove {
   int score;
 };
 
-}  // namespace ruby
+}

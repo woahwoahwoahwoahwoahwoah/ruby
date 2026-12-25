@@ -116,7 +116,6 @@ cv::Mat filled(const std::vector<cv::Point>& outline) {
     return mask;
 }
 
-// Position-independent so the same artwork matches wherever it sits in its square.
 void describe(const cv::Mat& mask,const cv::Mat& gray,cv::Mat shape,float& tone) {
     auto box=cv::boundingRect(mask);
     int extent=std::max(box.width,box.height);
@@ -162,8 +161,6 @@ cv::Mat variants(const cv::Mat& tile48,const cv::Mat& mask) {
     return batch;
 }
 
-// Pools evidence across the board: identical artwork shares a type, and piece
-// brightness is judged against the other pieces instead of in isolation.
 void decide(Board& b) {
     std::vector<int> occupied;
     for(int i=0;i<64;++i) if(!b.squares[i].outline.empty()) occupied.push_back(i);
@@ -368,7 +365,6 @@ Board ChessPieceRecognizer::read(const cv::Mat& frame, Geometry g, const Board* 
             turn();
         }
         if(prior && cv::norm(b.gray,prior->gray,cv::NORM_L1)>b.gray.total()*10.) {
-            // Large changes can replace or rotate the artwork without moving the grid.
             return read(frame,original);
         }
         for(int i=0;i<64;++i) {

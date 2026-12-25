@@ -32,8 +32,6 @@ void benchmark_perft() {
   }
 }
 
-// Visits every position one move away from the benchmark set, so the board stays in cache as it
-// does during a search.
 template <typename Prepare, typename Visit>
 double time_visits(int rounds, std::uint64_t& visits, long long& checksum, Prepare prepare, Visit visit) {
   double seconds = 0;
@@ -98,7 +96,7 @@ void benchmark_search(std::int64_t moveTimeMs, int maxThreads) {
   }
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
   const std::string mode = argc > 1 ? argv[1] : "all";

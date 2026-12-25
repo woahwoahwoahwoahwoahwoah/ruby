@@ -55,7 +55,6 @@ else()
   endif()
   target_compile_options(ruby_options INTERFACE $<$<CONFIG:Release>:-O3>)
   if(MINGW)
-    # GCC does not keep 32-byte stack alignment on Win64, so aligned AVX spills must be avoided.
     check_cxx_compiler_flag(-Wa,-muse-unaligned-vector-move RUBY_UNALIGNED_MOVES)
     if(RUBY_UNALIGNED_MOVES)
       target_compile_options(ruby_options INTERFACE -Wa,-muse-unaligned-vector-move)
