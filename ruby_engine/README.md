@@ -49,6 +49,8 @@ standard `go` parameter. `d`, `eval`, `bench [depth]` and `go perft N` are extra
 | `Humanization` | Off | `Minimal`, `Subtle`, `Natural`, `Moderate` or `Strong` |
 | `Move Imperfection` and nine more | 0 | Changes to the habits it consists of, -100 to 100 |
 | `Personality Seed` | 0 | Repeats what is left to chance, 0 for something new in every game |
+| `Mistake Chance` and six more | 0 | Mistakes on purpose, as often and as costly as set |
+| `Fluid Humanization` and four more | 0 | Mistakes on purpose, weighed anew for every position, 0 to 100 |
 | `Tactical Vision` | 0 | Full moves up to which captures, checks and sacrifices are seen, 0 for no limit |
 | `SyzygyPath` | `<empty>` | Tablebase directories, separated by `;` (`:` outside Windows) |
 | `SyzygyProbeDepth` | 1 | Least depth at which the largest tables are probed |
@@ -111,6 +113,39 @@ Chance decides about form, inaccuracies and errors, and everything about it foll
 `UCI_LimitStrength` the engine looks at more nodes to make up for what its style and its habits cost,
 so that the rating keeps its meaning. At full strength they cost what they cost. How much that is has
 been [measured](#measurements).
+
+**Mistakes on purpose.** Habits change how the engine plays. Mistakes on purpose are separate from them
+and make it weaker, at a rating too. Before each search, chance decides whether this move is to be a
+mistake, and like everything left to chance it follows from `Personality Seed` and the position. If so,
+the engine searches 10 to 40 moves properly and plays one that costs what it should, preferably one that
+suggests itself. If there is none, it plays the closest milder move, or else its usual one. At a rating it
+finds its usual move first and keeps it if it is worse anyway, because a small mistake could otherwise
+make a weak engine stronger. The proper search has a memory of its own then, so all other moves are the
+same as if nothing were set.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `Mistake Chance` | 0 | How many of a hundred moves with a choice are to be mistakes |
+| `Least Mistake`, `Greatest Mistake` | 60, 150 | What a mistake costs, in centipawns |
+| `Inaccuracy Frequency` | 0 | On how many of a hundred other moves a slightly weaker one is played, from 10 centipawns up to the least mistake |
+| `Blunder Chance` | 0 | How many of a hundred mistakes are blunders, which cost 200 centipawns or more and no less than the greatest mistake |
+| `Maximum Loss` | 300 | No mistake costs more centipawns than this. 0 removes the limit. |
+| `Mistake Protection` | 1 | 0 allows any move. 1 leaves no piece hanging and allows no mate in one. 2 is stricter and always plays the only good move. 3 also makes no mistakes in tense positions. |
+
+`Fluid Humanization` sets an intensity instead, and the engine then decides for itself how likely a
+mistake is and what it costs. Both rise in complicated positions, with a king in danger, after losing
+material, while captures and checks follow each other, in decided games and in weaker spells. They fall
+in the opening and in simple or calm positions. They also grow the lower `UCI_Elo` or the depth given
+with `go` is, and a best move that stands out is found more often. In endgames they rise further at lower
+ratings and fall at higher ones. `Mistake Chance`, `Inaccuracy Frequency`, `Blunder Chance` and
+`Maximum Loss` are ignored then, while the least and the greatest mistake are the limits it keeps to and
+the protection applies as usual.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `Fluid Adaptation` | 50 | How much the phase, the kings, the material and the course of the game count |
+| `Fluid Complexity` | 50 | How much complicated positions count |
+| `Fluid Least Chance`, `Fluid Greatest Chance` | 0, 40 | The chance of a mistake stays between these, in percent |
 
 **Tactical vision.** Beyond the given number of moves the search overlooks captures, checks and
 sacrifices, except for taking back, while quiet play is searched as deep as ever. Depth and vision
@@ -255,6 +290,19 @@ games each:
 The last column goes by the terms of the engine's own evaluation from move 5 to 30 and names only
 what differed by more than its 95% margin. How obvious moves and replies are comes from five moves in
 each of 727 positions.
+
+Mistakes on purpose against the same engine without them, with the other options at their defaults:
+
+| Setting | Strength | Games | Elo difference, 95% interval | Mistakes and inaccuracies per 100 moves | Their mean loss in centipawns |
+| --- | --- | --- | --- | --- | --- |
+| `Mistake Chance` 25 | `UCI_Elo` 1800 | 120 | −241 (−339 to −168) | 17 | 88 |
+| `Mistake Chance` 25 | Depth 9 | 60 | −398 (−613 to −295) | 18 | 86 |
+| `Fluid Humanization` 55 | `UCI_Elo` 1200 | 120 | −187 (−260 to −126) | 21 | 89 |
+| `Fluid Humanization` 55 | `UCI_Elo` 1800 | 120 | −101 (−169 to −41) | 16 | 67 |
+| `Fluid Humanization` 55 | Depth 9 | 60 | −313 (−460 to −223) | 17 | 61 |
+
+`Fluid Humanization` had mistakes from 20 to 220 centipawns and a greatest chance of 35, which the Ruby app
+calls Balanced.
 
 Tactical vision against the plain engine, 15,000 nodes per move:
 

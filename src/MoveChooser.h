@@ -1,7 +1,7 @@
 #pragma once
 #include "GameTracker.h"
 #include "UciEngine.h"
-#include "engine/personality.hpp"
+#include "engine/lapses.hpp"
 #include <limits>
 #include <memory>
 
@@ -19,13 +19,19 @@ struct Leeway {
     double sense = 1;
     double most = std::numeric_limits<double>::infinity();
     ruby::Chance chance = ruby::Chance(0);
+    ruby::Lapse lapse;
+    bool own = false;
 };
 
 struct MoveChoice {
-    enum Reason { EnginesBest, HeldBack, FromBook, ShortSighted, Inexact, Slip, Spared, Clearer, SimplerWin, InStyle };
+    enum Reason {
+        EnginesBest, HeldBack, FromBook, ShortSighted, Inexact, Slip, Spared, Clearer, SimplerWin, InStyle,
+        NoMistake, Inaccuracy, Mistake, Blunder
+    };
 
     QList<EngineLine> lines;
     Reason reason = EnginesBest;
+    double loss = 0;
 };
 
 class MoveChooser {
@@ -39,5 +45,9 @@ public:
 
 private:
     struct Knowledge;
+
+    MoveChoice usual(const Game& game, const EngineReport& report, const Taste& taste, const Leeway& leeway,
+                     const QString& bookMove) const;
+
     std::unique_ptr<Knowledge> m_knowledge;
 };

@@ -16,6 +16,7 @@ struct Game {
     bool whiteBelow = true;
     bool turnKnown = false;
     bool turnChosen = false;
+    bool moveKnown = true;
 
     const chess::Position& now() const { return line.last(); }
 };
@@ -33,10 +34,13 @@ public:
     static bool isStart(const chess::Squares& labels);
     std::optional<bool> markedTurn(const Sight& sight) const;
     bool setTurn(bool white, bool byHand = false);
+    bool setMove(int number);
     void reread();
 
 private:
     QList<Game> m_games;
     int m_matches = 0;
-    int m_reread = 0;
+    std::optional<Game> m_reread;
 };
+
+int likelyMove(const chess::Squares& squares);

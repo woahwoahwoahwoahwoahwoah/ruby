@@ -21,6 +21,10 @@ constexpr int WideChoice = 8;
 constexpr int MaiaSeconds = 20;
 constexpr int LongEnough = 10;
 constexpr int OpeningPieces = 26;
+constexpr int MistakeDepth = 10;
+constexpr int MostReplies = 12;
+constexpr int ShortLine = 3;
+constexpr int Farthest = 6;
 
 enum Subject { Errors, Slip, Effort, Skill };
 
@@ -46,6 +50,18 @@ int skillAt(int rating)
 int skillOf(const EngineSettings& settings)
 {
     return settings.rating > 0 ? skillAt(settings.rating) : settings.skill;
+}
+
+double weaknessOf(EngineKind engine, const EngineSettings& settings)
+{
+    constexpr int PerLook = 200;
+    int rating = settings.rating;
+    if (engine == EngineKind::Maia)
+        rating = (rating > 0 ? rating : traitsOf(engine).highestRating) + PerLook * settings.lookAhead;
+    if (engine == EngineKind::Stockfish && rating == 0 && settings.skill < FullSkill)
+        for (rating = StockfishLowest; skillAt(rating) < settings.skill;)
+            rating += 10;
+    return ruby::weakness_of(rating, settings.depth);
 }
 
 double carelessness(const Humanization& habits, const Moment& moment)
@@ -76,7 +92,7 @@ double restlessness(const Humanization& habits)
     return unsteady * unsteady + uneven * uneven;
 }
 
-void askRuby(EngineTask& task, const EngineSettings& settings, const Persona& persona)
+void askRuby(EngineTask& task, const EngineSettings& settings, const Persona& persona, const Moment& moment)
 {
     const auto name = [](std::string_view text) { return QString::fromLatin1(text.data(), qsizetype(text.size())); };
     for (const ruby::Trait& trait : Traits)
@@ -90,6 +106,10 @@ void askRuby(EngineTask& task, const EngineSettings& settings, const Persona& pe
         task.lines = std::max(task.lines, PickedFrom);
     }
     task.options << std::pair(u"Tactical Vision"_s, QString::number(settings.vision));
+    for (const ruby::LapseSetting& setting : ruby::LapseSettings)
+        task.options << std::pair(name(setting.name), QString::number(settings.lapses.*setting.value));
+    if (moment.lapse.kind() != ruby::Lapse::None)
+        task.lines = std::max(task.lines, 2);
 }
 
 void askStockfish(EngineTask& task, const EngineSettings& settings, const Humanization& habits, const Moment& moment, int wanted)
@@ -97,6 +117,13 @@ void askStockfish(EngineTask& task, const EngineSettings& settings, const Humani
     if (settings.vision > 0) {
         task.glance = 2 * settings.vision - 1;
         task.lines = std::max(task.lines, Alternatives);
+    }
+    if (moment.lapse.kind() != ruby::Lapse::None) {
+        task.lines = std::max(task.lines, moment.lapse.candidates());
+        task.options << std::pair(u"Skill Level"_s, QString::number(FullSkill)) << std::pair(u"UCI_LimitStrength"_s, truth(false));
+        if (settings.rating > 0)
+            task.depth = settings.depth > 0 ? std::min(settings.depth, MistakeDepth) : MistakeDepth;
+        return;
     }
     if (settings.rating == 0) {
         const double zeal = std::clamp(1.25 * moment.situation.demand() + 0.15 * moment.chance.about(Effort).normal(), 0.1, 1.);
@@ -156,11 +183,16 @@ void askMaia(EngineTask& task, const EngineSettings& settings, const Persona& pe
                     {u"OppoElo"_s, QString::number(settings.opponent > 0 ? settings.opponent : rating)},
                     {u"Temperature"_s, QString::number(temperature, 'g', 3)}, {u"TopP"_s, QString::number(settings.topShare)},
                     {u"History"_s, truth(settings.history)},
-                    {u"Seed"_s, QString::number(moment.chance.about(Errors).bits() >> 33)}};
+                    {u"Seed"_s, QString::number(moment.chance.about(Errors).bits() >> 33)},
+                    {u"Look Ahead"_s, QString::number(settings.lookAhead)}};
     task.seconds = MaiaSeconds;
     task.depth = 0;
     if (habits.guard > 0 && habits != Humanization{})
         task.lines = std::max(task.lines, 2);
+    if (moment.lapse.kind() != ruby::Lapse::None) {
+        task.lines = std::max(task.lines, std::min(moment.lapse.candidates(), MostReplies));
+        task.depth = ShortLine;
+    }
 }
 }
 
@@ -174,7 +206,7 @@ EngineTraits traitsOf(EngineKind engine)
                 .source = QUrl(u"https://github.com/official-stockfish/Stockfish/releases/tag/sf_19"_s)};
     case EngineKind::Maia:
         return {.name = u"Maia-3"_s, .file = programFile(u"engines/maia.exe"_s),
-                .lowestRating = 600, .highestRating = 2600, .evaluates = false,
+                .lowestRating = 600, .highestRating = 2600, .leastDepth = 0, .greatestDepth = Farthest, .evaluates = false,
                 .license = QUrl::fromLocalFile(programFile(u"licenses/Maia-3.txt"_s)),
                 .source = QUrl(u"https://github.com/CSSLab/maia3"_s)};
     case EngineKind::Ruby:
@@ -255,6 +287,40 @@ EngineSettings settingsOf(EngineKind engine, const QVariantMap& values)
     result.threads = number("threads") > 0 ? std::min(number("threads"), processors()) : usualThreads();
     result.hash = number("hash") > 0 ? number("hash") : usualHash();
     result.skill = std::clamp(number("skill"), 0, FullSkill);
+    result.floating.on = values["floating"].toBool();
+    if (result.floating.on) {
+        result.floating.mode = number("floatingMode") == FloatingStrength::Rating ? FloatingStrength::Rating : FloatingStrength::Depth;
+        const auto rows = values[result.floating.mode == FloatingStrength::Rating ? "ratingRanges" : "depthRanges"].toList();
+        result.floating.ranges = strengthTable(engine, result.floating.mode, rows).ranges();
+    }
+
+    ruby::Lapses& lapses = result.lapses;
+    if (number("liveHumanization") == int(LiveHumanization::Instant)) {
+        const Severity severity = Severity(std::clamp(number("mistakeSeverity"), 0, int(Severity::Custom)));
+        take("mistakeChance", lapses.chance, 0, 100);
+        take("inaccuracyFrequency", lapses.inaccuracies, 0, 100);
+        take("blunderChance", lapses.blunders, 0, 100);
+        take("mistakeProtection", lapses.protection, 0, 3);
+        take("maximumLoss", lapses.limit, 0, 2000);
+        std::tie(lapses.least, lapses.most) = rangeOf(severity);
+        if (severity == Severity::Custom) {
+            take("leastMistake", lapses.least, 10, 1000);
+            take("greatestMistake", lapses.most, lapses.least, 1000);
+        }
+    } else if (number("liveHumanization") == int(LiveHumanization::Fluid)) {
+        const Fluidity fluidity = Fluidity(std::clamp(number("fluidity"), 0, int(Fluidity::Custom)));
+        lapses = fluidOf(fluidity);
+        if (fluidity == Fluidity::Custom) {
+            take("fluidIntensity", lapses.fluid, 1, 100);
+            take("fluidAdaptation", lapses.adaptation, 0, 100);
+            take("fluidComplexity", lapses.complexity, 0, 100);
+            take("fluidProtection", lapses.protection, 0, 3);
+            take("fluidMildest", lapses.least, 10, 1000);
+            take("fluidGravest", lapses.most, lapses.least, 1000);
+            take("fluidLeastChance", lapses.fewest, 0, 100);
+            take("fluidGreatestChance", lapses.frequent, lapses.fewest, 100);
+        }
+    }
     result.opponent = number("opponent");
     result.model = values["model"].toString();
     result.device = values["device"].toString();
@@ -264,11 +330,65 @@ EngineSettings settingsOf(EngineKind engine, const QVariantMap& values)
     return result;
 }
 
-bool holdsBack(EngineKind engine, const EngineSettings& settings, const Persona& persona)
+StrengthTable strengthTable(EngineKind engine, FloatingStrength::Mode mode, const QVariantList& rows)
 {
-    if (engine == EngineKind::Maia)
-        return false;
-    return settings.rating > 0 || persona.habits != Humanization{};
+    const EngineTraits traits = traitsOf(engine);
+    return mode == FloatingStrength::Rating ? strengthTable(rows, traits.lowestRating, traits.highestRating)
+                                            : strengthTable(rows, traits.leastDepth, traits.greatestDepth);
+}
+
+std::pair<int, int> rangeOf(Severity severity)
+{
+    switch (severity) {
+    case Severity::VerySubtle: return {15, 40};
+    case Severity::Mild: return {30, 80};
+    case Severity::Significant: return {100, 250};
+    case Severity::Severe: return {200, 500};
+    case Severity::Moderate:
+    case Severity::Custom: break;
+    }
+    return {60, 150};
+}
+
+ruby::Lapses fluidOf(Fluidity fluidity)
+{
+    switch (fluidity) {
+    case Fluidity::Light:
+        return {.least = 15, .most = 120, .protection = 2, .fluid = 30, .adaptation = 50, .complexity = 50, .fewest = 0, .frequent = 20};
+    case Fluidity::Pronounced:
+        return {.least = 25, .most = 400, .protection = 1, .fluid = 85, .adaptation = 60, .complexity = 60, .fewest = 4, .frequent = 60};
+    case Fluidity::Balanced:
+    case Fluidity::Custom: break;
+    }
+    return {.least = 20, .most = 220, .protection = 1, .fluid = 55, .adaptation = 50, .complexity = 50, .fewest = 0, .frequent = 35};
+}
+
+EngineSettings settingsAt(EngineKind engine, EngineSettings settings, int move)
+{
+    const FloatingStrength floating = std::exchange(settings.floating, {});
+    const auto range = floating.at(move);
+    if (!range)
+        return settings;
+    if (engine == EngineKind::Maia && floating.mode == FloatingStrength::Depth) {
+        settings.lookAhead = range->value;
+        return settings;
+    }
+    const bool rated = floating.mode == FloatingStrength::Rating;
+    settings.rating = rated ? range->value : 0;
+    settings.depth = rated ? 0 : range->value;
+    settings.skill = FullSkill;
+    return settings;
+}
+
+Moment momentOf(EngineKind engine, const EngineSettings& settings, const Persona& persona, const Game& game)
+{
+    return momentOf(game, persona, settings.lapses, weaknessOf(engine, settings));
+}
+
+bool holdsBack(EngineKind engine, const EngineSettings& settings, const Persona& persona, const Moment& moment)
+{
+    return moment.lapse.kind() != ruby::Lapse::None
+        || (engine != EngineKind::Maia && (settings.rating > 0 || persona.habits != Humanization{}));
 }
 
 Taste tasteLeft(EngineKind engine, const EngineSettings& settings, const Persona& persona, const Moment& moment)
@@ -282,9 +402,9 @@ Taste tasteLeft(EngineKind engine, const EngineSettings& settings, const Persona
 Leeway leewayLeft(EngineKind engine, const EngineSettings& settings, const Persona& persona, const Moment& moment)
 {
     const Humanization& habits = persona.habits;
+    Leeway leeway{.lapse = moment.lapse, .own = engine == EngineKind::Ruby};
     if (engine == EngineKind::Ruby || habits == Humanization{})
-        return {};
-    Leeway leeway;
+        return leeway;
     if (habits.guard > 0)
         leeway.most = 40 + (engine == EngineKind::Maia ? 3.2 : 3.6) * (100 - habits.guard);
     if (engine == EngineKind::Maia)
@@ -312,13 +432,21 @@ EngineTask taskFor(EngineKind engine, const EngineSettings& settings, const Pers
         task.position += u' ' + move.uci();
     task.lines = tasteLeft(engine, settings, persona, moment).any() ? std::max(wanted, Alternatives) : wanted;
     task.depth = settings.depth;
-    task.seconds = settings.seconds > 0 || settings.depth > 0 || !holdsBack(engine, settings, persona) ? settings.seconds : LongEnough;
+    const bool open = settings.seconds <= 0 && settings.depth <= 0;
+    task.seconds = open && holdsBack(engine, settings, persona, moment) ? LongEnough : settings.seconds;
     if (engine == EngineKind::Maia) {
         askMaia(task, settings, persona, moment, game.now());
     } else {
         task.options = {{u"Threads"_s, QString::number(settings.threads)}, {u"Hash"_s, QString::number(settings.hash)}};
-        engine == EngineKind::Ruby ? askRuby(task, settings, persona) : askStockfish(task, settings, persona.habits, moment, wanted);
+        engine == EngineKind::Ruby ? askRuby(task, settings, persona, moment) : askStockfish(task, settings, persona.habits, moment, wanted);
     }
     task.lines = std::min(task.lines, int(possible));
+    if (engine == EngineKind::Stockfish && moment.lapse.kind() != ruby::Lapse::None && skillOf(settings) < FullSkill) {
+        Moment usual = moment;
+        usual.lapse = {};
+        EngineTask before = taskFor(engine, settings, persona, usual, game, wanted);
+        before.seconds = task.seconds /= 2;
+        task.before = std::make_shared<const EngineTask>(std::move(before));
+    }
     return task;
 }

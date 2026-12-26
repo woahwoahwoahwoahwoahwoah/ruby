@@ -27,12 +27,28 @@ twenty positions and several ratings no probability differed by more than 0.0000
 | Temperature | from 0 | 0 plays the likeliest move, 1 plays every move as often as people do. |
 | TopP | 0 to 1 | Draws only from the likeliest moves that together reach this share. |
 | MultiPV | 1 to 20 | Moves to report: the chosen one first, then the likeliest others. |
+| Look Ahead | 0 to 6 | Half-moves to look ahead before a move is chosen. 0 is Maia-3 as it was published. |
 | History | true, false | Whether the network sees the last positions of the game as well as the current one. |
 | Seed | from 0 | Makes the draws repeatable. |
 
 `policy` in the info lines is the probability of the move, `wdl` the outlook in thousandths, and `score cp`
 the difference between winning and losing in thousandths, as the original program gives it. It is not an
 evaluation in pawns.
+
+## Looking ahead
+
+The option Look Ahead is an addition of this program and off unless it is set. The candidates are the moves
+people are likely to play, at least two and at most five of them. For each of them the program follows the
+likely replies, asks the network about the positions they lead to, and carries the outlook back to the start.
+The own side takes the best of its moves there, the opponent replies as people of that rating do. A move then
+counts by its probability and by its outlook together, so a move that hardly anyone plays is still not
+considered, and Temperature and TopP work as before. `policy` stays the probability of the move, `wdl` is the
+outlook after looking ahead, and `seldepth` tells how many half-moves were really looked ahead.
+
+This makes the play much stronger than the rating that was set. The model 5M at 1500 with the likeliest move
+scored 78% against itself without looking ahead when it looked one half-move ahead (160 games), 96% with two
+(200 games) and 98% with three (200 games). Every half-move takes more time, because the network is asked about
+more positions: about 2, 6, 13 and 23 of them for 0, 1, 2 and 3 half-moves.
 
 ## Building
 

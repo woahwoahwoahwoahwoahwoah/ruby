@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 SettingsGroup {
     id: root
@@ -57,13 +56,11 @@ SettingsGroup {
         Row {
             spacing: 10
             RubyField {
-                function show() { text = Qt.binding(() => String(root.settings.seed)) }
-
                 width: 110
+                stored: root.settings.seed
                 horizontalAlignment: Text.AlignHCenter
                 validator: RegularExpressionValidator { regularExpression: /\d{0,6}/ }
                 Accessible.name: qsTr("Seed")
-                Component.onCompleted: show()
                 onEditingFinished: {
                     const seed = parseInt(text)
                     if (seed > 0 && seed !== root.settings.seed)

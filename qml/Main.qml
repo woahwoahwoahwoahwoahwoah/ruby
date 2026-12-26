@@ -81,6 +81,8 @@ Window {
             engine: Preferences.advisorEngine,
             several: Preferences.advisorSeveral,
             candidates: Preferences.advisorMoves,
+            explain: Preferences.explainMoves,
+            detail: Preferences.explanationDetail,
             play: Engines.current.orders()
         })
     }
@@ -129,11 +131,21 @@ Window {
 
     Component { id: overview; OverviewPage { onActivityRequested: titleBar.currentIndex = 5 } }
     Component { id: advisor; AdvisorPage {} }
-    Component { id: engine; EnginePage {} }
+    Component { id: engine; EnginePage { onStrengthOpened: strengthWindow.bring(); onInstantOpened: instantWindow.bring() } }
     Component { id: detection; DetectionPage {} }
     Component { id: pieces; PiecesPage {} }
     Component { id: activity; ActivityPage {} }
     Component { id: settings; SettingsPage { onEngineRequested: titleBar.currentIndex = 2 } }
+
+    component Panel: Loader {
+        function bring() {
+            active = true
+            item.bring()
+        }
+        active: false
+    }
+    Panel { id: strengthWindow; sourceComponent: FloatingStrengthWindow { main: window } }
+    Panel { id: instantWindow; sourceComponent: InstantWindow { main: window } }
 
     Notices {
         anchors { right: parent.right; bottom: parent.bottom; margins: 16 }

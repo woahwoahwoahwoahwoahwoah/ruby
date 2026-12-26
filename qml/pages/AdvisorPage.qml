@@ -140,7 +140,8 @@ Item {
                 Words {
                     width: parent.width
                     role: Words.Meta
-                    text: Personalities.summary(Engines.current, Advisor.moods)
+                    text: [Personalities.summary(Engines.current, Advisor.moods), Effects.summary(Engines.current, Advisor.applied)]
+                              .filter(part => part !== "").join("\n")
                     visible: text !== "" && !root.startable
                     wrapMode: Text.Wrap
                 }

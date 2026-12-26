@@ -47,7 +47,7 @@ QtObject {
         { key: "sacrifices", text: qsTr("Sacrifices"), least: -100, most: 100,
           note: qsTr("Material for an attack, and no quick draws. Below zero material is held on to.") },
         { key: "endgamePlay", text: qsTr("Endgame play"), least: -100, most: 100,
-          note: qsTr("Passed pawns and favourable endings. Below zero they count for less.") },
+          note: qsTr("Passed pawns and favorable endings. Below zero they count for less.") },
         { key: "originality", text: qsTr("Originality"), least: 0, most: 100,
           note: qsTr("Good moves that do not suggest themselves.") },
         { key: "practicalPressure", text: qsTr("Practical pressure"), least: 0, most: 100,
@@ -103,7 +103,7 @@ QtObject {
         if (settings.style !== Advisor.NoStyle)
             parts.push(style(settings.style).text.toLowerCase())
         if (settings.humanization !== Advisor.Humanness.Off)
-            parts.push(qsTr("%1 humanization").arg(degree(settings.humanization).text.toLowerCase()))
+            parts.push(qsTr("prolonged humanization (%1)").arg(degree(settings.humanization).text.toLowerCase()))
         if (moods.length > 0)
             parts.push(qsTr("%1 in this match").arg(moods.join(qsTr(" and "))))
         const text = parts.join(", ")

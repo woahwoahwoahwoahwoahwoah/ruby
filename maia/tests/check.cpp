@@ -6,6 +6,7 @@
 
 #include "board.hpp"
 #include "network.hpp"
+#include "player.hpp"
 
 namespace {
 
@@ -95,6 +96,24 @@ void check_answers(maia::Network& network, const std::string& file) {
   check(count > 0 && worst < 1e-4, "answers in " + file);
 }
 
+void check_look_ahead(maia::Network& network, const std::string& model) {
+  const auto trap = maia::Board::from_fen("rn1qkbnr/ppp2ppp/3p4/4p3/2B1P1b1/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 5");
+  const auto expect = [&](int wanted, std::int64_t nodes, const std::string& move, int reached) {
+    maia::Report last;
+    const auto chosen = maia::Player().choose(
+        network, {*trap}, {.rating = 2000, .opponent = 2000, .lookAhead = wanted, .lines = 3}, {.depth = 1, .nodes = nodes},
+        [&](const maia::Report& report) { last = report; });
+    check(chosen && maia::to_string(*chosen) == move && last.lookAhead == reached && last.candidates.size() == 3 &&
+              last.candidates.front().line.front() == *chosen,
+          move + " when looking ahead " + std::to_string(wanted) + " with " + model);
+  };
+  expect(0, 0, "h2h3", 0);
+  expect(1, 0, "f3e5", 1);
+  expect(2, 0, "f3e5", 2);
+  expect(2, 1, "h2h3", 0);
+  expect(3, 6, "f3e5", 1);
+}
+
 }
 
 int main(int argc, char** argv) {
@@ -105,6 +124,7 @@ int main(int argc, char** argv) {
     try {
       maia::Network processor(model, 2);
       check_answers(processor, answers.string());
+      check_look_ahead(processor, model.stem().string());
       if (const auto card = maia::Network::graphics_card(true)) {
         maia::Network graphics(model, 2, card);
         check_answers(graphics, answers.string());

@@ -16,6 +16,7 @@ using Clock = std::chrono::steady_clock;
 
 constexpr const char* Models[] = {"5M", "23M", "79M"};
 constexpr const char* Devices[] = {"Auto", "CPU", "GPU"};
+constexpr int FarthestLook = 6;
 
 std::string lower(std::string text) {
   std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return char(std::tolower(c)); });
@@ -118,6 +119,7 @@ void Uci::identify() {
          " min 0 max 5000");
   send("option name Temperature type string default 0");
   send("option name TopP type string default 1");
+  send("option name Look Ahead type spin default 0 min 0 max " + std::to_string(FarthestLook));
   send("option name MultiPV type spin default " + std::to_string(standard.lines) + " min 1 max 20");
   send("option name History type check default true");
   send("option name Seed type spin default 0 min 0 max 2147483647");
@@ -144,6 +146,7 @@ void Uci::set_option(std::istream& words) {
   if (name == "elo" || name == "oppoelo") settings_.opponent = whole(value, 0, 5000, settings_.opponent);
   if (name == "temperature") settings_.temperature = decimal(value, 0, 10, settings_.temperature);
   if (name == "topp") settings_.topP = decimal(value, 0, 1, settings_.topP);
+  if (name == "look ahead") settings_.lookAhead = whole(value, 0, FarthestLook, settings_.lookAhead);
   if (name == "multipv") settings_.lines = whole(value, 1, 20, settings_.lines);
   if (name == "history") settings_.history = lower(value) == "true";
   if (name == "seed") player_.seed(std::uint64_t(whole(value, 0, std::numeric_limits<int>::max(), 0)));
@@ -247,7 +250,9 @@ void Uci::show(const Report& report, Clock::time_point start) {
     const Candidate& candidate = report.candidates[i];
     const long win = std::lround(1000 * candidate.win);
     const long loss = std::min(std::lround(1000 * candidate.loss), 1000 - win);
-    text << "info depth " << report.depth << " multipv " << i + 1 << " score cp " << win - loss;
+    text << "info depth " << report.depth;
+    if (settings_.lookAhead > 0) text << " seldepth " << report.lookAhead;
+    text << " multipv " << i + 1 << " score cp " << win - loss;
     if (candidate.win + candidate.draw + candidate.loss > 0)
       text << " wdl " << win << ' ' << 1000 - win - loss << ' ' << loss;
     text << " policy " << candidate.probability << " nodes " << report.nodes << " time " << time << " pv";

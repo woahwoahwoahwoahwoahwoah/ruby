@@ -1,7 +1,9 @@
 #include "EngineConfig.h"
+#include "Explainer.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRandomGenerator>
@@ -11,6 +13,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <functional>
+#include <numeric>
 #include <qt_windows.h>
 #include <tlhelp32.h>
 
@@ -194,8 +197,7 @@ void checkTracker()
                 Sight marked = sight(before.squares);
                 tint(marked, square("d7"));
                 tint(marked, square("d5"));
-                equal(begun(game, marked), at(u"r3k2r/pPp2ppp/8/3pP3/8/8/P1PP1PPP/R3K2R w KQkq d6 0 1"_s).fen(),
-                      u"a marked double step allows en passant"_s);
+                equal(begun(game, marked).section(u' ', 0, 3), before.fen().section(u' ', 0, 3), u"a marked double step allows en passant"_s);
             }
             check(game.follow(now.squares), u"special move is followed: %1"_s.arg(move));
             equal(game.game()->now().squares == now.squares && game.game()->now().castling == now.castling, true,
@@ -409,6 +411,8 @@ Game played(const QString& fen, const QStringList& moves)
 }
 
 constexpr int Natural = int(ruby::Humanness::Natural), Strong = int(ruby::Humanness::Strong), Custom = Strong + 1;
+constexpr int Instant = int(LiveHumanization::Instant), Fluid = int(LiveHumanization::Fluid);
+constexpr int OwnSeverity = int(Severity::Custom), OwnFluidity = int(Fluidity::Custom);
 
 int number(ruby::Style style)
 {
@@ -424,11 +428,16 @@ QVariantMap play(const QVariantMap& changes = {})
     return values;
 }
 
+EngineLine candidate(int score, const QString& moves, bool mate = false)
+{
+    return {.depth = 14, .score = {mate, score}, .moves = moves.split(u' ')};
+}
+
 EngineTask askedFor(EngineKind engine, const Game& game, const QVariantMap& changes, int wanted = 3, int match = 0)
 {
     const EngineSettings settings = settingsOf(engine, play(changes));
     const Persona persona = varied(settings.persona, settings.variation, int(engine), match);
-    return taskFor(engine, settings, persona, momentOf(game, persona), game, wanted);
+    return taskFor(engine, settings, persona, momentOf(engine, settings, persona, game), game, wanted);
 }
 
 QString told(const EngineTask& task, const QString& option)
@@ -518,7 +527,7 @@ void checkSettings()
     equal(told(askedFor(Maia, late, {{"variety", 80}}), u"Temperature"_s), u"0"_s, u"variety ends with the opening"_s);
     const auto waits = [](EngineKind engine, const QVariantMap& changes) {
         const EngineSettings settings = settingsOf(engine, play(changes));
-        return holdsBack(engine, settings, settings.persona);
+        return holdsBack(engine, settings, settings.persona, {});
     };
     check(waits(Ruby, {{"rating", 1500}}) && waits(Stockfish, {{"humanization", Natural}}) && !waits(Ruby, {{"style", solid}}),
           u"an engine that will not name its best move has its say only at the end"_s);
@@ -596,7 +605,7 @@ void checkEffects()
         for (int match = 0; match < 12; ++match) {
             const Persona persona = varied(settings.persona, settings.variation, int(engine), match);
             for (const Game& game : games) {
-                const Moment moment = momentOf(game, persona);
+                const Moment moment = momentOf(engine, settings, persona, game);
                 const EngineTask task = taskFor(engine, settings, persona, moment, game, 1);
                 for (const auto& [name, value] : task.options)
                     out << name << value;
@@ -605,6 +614,7 @@ void checkEffects()
                 const Taste taste = tasteLeft(engine, settings, persona, moment);
                 for (const ruby::Trait& trait : ruby::Traits)
                     out << taste.personality.*trait.value;
+                out << leeway.lapse.kind() << leeway.lapse.least() << leeway.lapse.most();
             }
         }
         return text;
@@ -629,7 +639,347 @@ void checkEffects()
             const bool counts = print(engine, other) != print(engine, human);
             equal(counts, engine != Maia || habit.value != &ruby::Humanization::timeVariation, u"%1 heeds %2"_s.arg(name, keyOf(habit.name)));
         }
+        const QVariantMap instant{{"liveHumanization", Instant}, {"mistakeChance", 30}, {"inaccuracyFrequency", 30}, {"blunderChance", 30},
+                                  {"mistakeSeverity", OwnSeverity}, {"leastMistake", 60}, {"greatestMistake", 260}, {"maximumLoss", 400},
+                                  {"mistakeProtection", 1}};
+        for (const auto& [setting, value] : std::initializer_list<std::pair<const char*, int>>{
+                 {"mistakeChance", 60}, {"inaccuracyFrequency", 0}, {"blunderChance", 80}, {"mistakeSeverity", 0}, {"leastMistake", 90},
+                 {"greatestMistake", 150}, {"maximumLoss", 100}, {"mistakeProtection", 3}, {"liveHumanization", 0}}) {
+            QVariantMap other = instant;
+            other[QLatin1StringView(setting)] = value;
+            check(print(engine, other) != print(engine, instant), u"%1 heeds %2"_s.arg(name, QLatin1StringView(setting)));
+        }
+        const QVariantMap fluid{{"liveHumanization", Fluid}, {"fluidity", OwnFluidity}, {"fluidIntensity", 60}, {"fluidAdaptation", 50},
+                                {"fluidComplexity", 50}, {"fluidProtection", 1}, {"fluidMildest", 20}, {"fluidGravest", 250},
+                                {"fluidLeastChance", 0}, {"fluidGreatestChance", 60}};
+        for (const auto& [setting, value] : std::initializer_list<std::pair<const char*, int>>{
+                 {"fluidIntensity", 90}, {"fluidAdaptation", 0}, {"fluidComplexity", 100}, {"fluidProtection", 3}, {"fluidMildest", 60},
+                 {"fluidGravest", 150}, {"fluidLeastChance", 40}, {"fluidGreatestChance", 2}, {"fluidity", 0}}) {
+            QVariantMap other = fluid;
+            other[QLatin1StringView(setting)] = value;
+            check(print(engine, other) != print(engine, fluid), u"%1 heeds %2"_s.arg(name, QLatin1StringView(setting)));
+        }
     }
+}
+
+QVariantList rowsOf(std::initializer_list<std::pair<const char*, QVariant>> rows)
+{
+    QVariantList result;
+    for (const auto& [moves, value] : rows)
+        result << QVariantMap{{"moves", QString::fromUtf8(moves)}, {"value", value}};
+    return result;
+}
+
+void checkFloating()
+{
+    using enum EngineKind;
+    for (const auto& [text, moves] : std::initializer_list<std::pair<const char*, const char*>>{
+             {"1-5", "1-5"}, {"6", "6"}, {" 1 - 5 ", "1-5"}, {"7-7", "7"}, {"21+", "21+"}, {"21 +", "21+"}, {"3\u20139", "3-9"},
+             {"500", "500"}, {"", ""}, {"-", ""}, {"5-", ""}, {"-5", ""}, {"0", ""}, {"0-3", ""}, {"7-3", ""}, {"a", ""}, {"1-5-9", ""},
+             {"501", ""}, {"3-501", ""}, {"1.5", ""}, {"1,2", ""}, {"99999999999", ""}, {"+5", ""}, {"5+3", ""}}) {
+        const StrengthRow row = strengthTable(rowsOf({{text, 12}}), 1, 40).rows.value(0);
+        equal(row.range ? row.range->moves() : QString(), QString(moves), u"moves given as “%1”"_s.arg(QString::fromUtf8(text)));
+        equal(row.fault.isEmpty(), row.range.has_value(), u"and a fault is explained"_s);
+    }
+    for (const QVariant& value : {QVariant(), QVariant(0), QVariant(41), QVariant(-3), QVariant(u"deep"_s)})
+        check(!strengthTable(rowsOf({{"1-5", value}}), 1, 40).rows[0].range, u"a depth no engine has: %1"_s.arg(value.toString()));
+
+    const StrengthTable table = strengthTable(rowsOf({{"1-5", 14}, {"4-10", 12}, {"5", 9}, {"x", 3}, {"3-20", 8}, {"30-35", 6}}), 1, 40);
+    equal(int(table.ranges().size()), 5, u"only complete rows count"_s);
+    equal(table.rows[0].note, QString(), u"the first row applies as it is"_s);
+    check(table.rows[1].note.contains(u"6-10"_s), u"a later one only where it is not covered: %1"_s.arg(table.rows[1].note));
+    check(table.rows[2].range && table.rows[2].note.startsWith(u"Never"_s), u"or not at all: %1"_s.arg(table.rows[2].note));
+    check(table.rows[4].note.contains(u"11-20"_s), u"and the rest of a range remains: %1"_s.arg(table.rows[4].note));
+    check(table.rest.contains(u"21-29 and 36+"_s), u"gaps are named: %1"_s.arg(table.rest));
+    check(strengthTable(rowsOf({{"5-9", 3}, {"1-20", 4}}), 1, 40).rows[1].note.contains(u"1-4 and 10-20"_s), u"a range split in two"_s);
+    equal(strengthTable(rowsOf({{"1-20", 3}, {"21+", 4}}), 1, 40).rest, QString(), u"no gap in a full table"_s);
+    for (const auto& [rows, next] : std::initializer_list<std::pair<QVariantList, const char*>>{
+             {{}, "1-5"}, {rowsOf({{"x", 3}}), "1-5"}, {rowsOf({{"1-5", 14}}), "6-10"}, {rowsOf({{"1-8", 14}, {"9", 12}}), "10"},
+             {rowsOf({{"6-10", 14}, {"1-5", 9}}), "11-15"}, {rowsOf({{"1-5", 14}, {"8-20", 9}, {"6", 3}}), "7"},
+             {rowsOf({{"1-5", 14}, {"21+", 9}}), "6-10"}, {rowsOf({{"1-20", 3}, {"21+", 4}}), ""}, {rowsOf({{"1-500", 3}}), ""}})
+        equal(strengthTable(rows, 1, 40).next, QString(next), u"the range proposed next"_s);
+
+    const QVariantList depths = rowsOf({{"1-5", 14}, {"6-10", 12}, {"8", 4}, {"16+", 8}});
+    const QVariantList ratings = rowsOf({{"1-5", 2000}, {"6-10", 1800}, {"16+", 1400}});
+    const auto at = [&](EngineKind engine, int move, const QVariantMap& changes) {
+        QVariantMap values{{"floating", true}, {"depthRanges", depths}, {"ratingRanges", ratings}};
+        values.insert(changes);
+        return settingsAt(engine, settingsOf(engine, play(values)), move);
+    };
+    for (const EngineKind engine : {Ruby, Stockfish}) {
+        const QVariantMap usual{{"rating", 1700}, {"depth", 20}, {"skill", 7}};
+        for (const auto& [move, depth] : {std::pair(1, 14), {5, 14}, {6, 12}, {8, 12}, {10, 12}, {16, 8}, {90, 8}}) {
+            const EngineSettings now = at(engine, move, usual);
+            check(now.depth == depth && now.rating == 0 && now.skill == 20, u"depth %1 at move %2"_s.arg(depth).arg(move));
+        }
+        for (const int gap : {11, 15})
+            check(at(engine, gap, usual) == settingsOf(engine, play(usual)), u"the usual strength in a gap"_s);
+        QVariantMap rated = usual;
+        rated["floatingMode"] = 1;
+        for (const auto& [move, rating] : {std::pair(1, 2000), {7, 1800}, {16, 1400}}) {
+            const EngineSettings now = at(engine, move, rated);
+            check(now.rating == rating && now.depth == 0 && now.skill == 20, u"a rating of %1 at move %2"_s.arg(rating).arg(move));
+        }
+        QVariantMap off = usual;
+        off["floating"] = false;
+        check(at(engine, 3, off) == settingsOf(engine, play(usual)), u"switched off, everything is as before"_s);
+    }
+    check(at(Maia, 3, {{"rating", 1500}, {"depthRanges", rowsOf({{"1-5", 2}, {"6+", 0}})}}).lookAhead == 2
+              && at(Maia, 3, {{"rating", 1500}, {"depthRanges", rowsOf({{"1-5", 2}})}}).rating == 1500, u"Maia-3 keeps its rating and looks ahead"_s);
+    check(at(Maia, 3, {{"depthRanges", rowsOf({{"1-5", 14}})}}).lookAhead == 0, u"but not as far as an engine that searches"_s);
+    check(at(Maia, 3, {{"floatingMode", 1}, {"ratingRanges", rowsOf({{"1-5", 900}})}}).rating == 900, u"or takes on another rating"_s);
+    check(at(Stockfish, 3, {{"floatingMode", 1}, {"ratingRanges", rowsOf({{"1-5", 900}})}}).rating == 0, u"which others do not go down to"_s);
+
+    QStringList course;
+    Game game = played(Position::initial().fen(), {});
+    const QStringList moves{u"e2e4"_s, u"e7e5"_s, u"g1f3"_s, u"b8c6"_s, u"f1b5"_s, u"a7a6"_s, u"b5a4"_s, u"g8f6"_s};
+    const EngineSettings floating = settingsOf(Stockfish, play({{"rating", 1500}, {"floating", true}, {"floatingMode", 1},
+                                                                {"ratingRanges", rowsOf({{"1", 2400}, {"2-3", 2000}})}}));
+    for (qsizetype i = 0; i <= moves.size(); i += 2) {
+        const Game now = played(Position::initial().fen(), moves.first(i));
+        const EngineSettings applied = settingsAt(Stockfish, floating, now.now().fullmoves);
+        const EngineTask task = taskFor(Stockfish, applied, applied.persona, momentOf(Stockfish, applied, applied.persona, now), now, 1);
+        course << told(task, u"UCI_Elo"_s);
+    }
+    equal(course.join(u' '), u"2400 2000 2000 1500 1500"_s, u"the strength changes with the game and returns to the usual one"_s);
+}
+
+void checkMoveNumbers()
+{
+    const Position start = Position::initial();
+    equal(likelyMove(start.squares), 1, u"the first move"_s);
+    double error = 0;
+    int count = 0;
+    for (const char* fen : {"r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3", "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1 b kq - 0 5",
+                            "r2q1rk1/pp2bppp/2n1bn2/3p4/3P4/2NBBN2/PP3PPP/R2Q1RK1 w - - 0 12", "r1bq1rk1/3nbppp/p2p1n2/1pp1p3/P2PP3/2P2N1P/1PBN1PP1/R1BQR1K1 b - - 1 14",
+                            "2rq1rk1/pb1n1ppN/4p3/1pb5/3P1Pn1/P1N5/1PQ1B1PP/R1B2RK1 b - - 0 16", "4rrk1/pp1n3p/3q2pQ/2p1pb2/2PP4/2P3N1/P2B2PP/4RRK1 b - - 7 19"}) {
+        const Position position = at(QString(fen));
+        error += std::abs(likelyMove(position.squares) - position.fullmoves);
+        ++count;
+    }
+    check(error / count < 3, u"a move number told from the pieces: off by %1"_s.arg(error / count));
+
+    GameTracker game;
+    check(!game.setMove(5), u"no number without a game"_s);
+    begun(game, sight(start.squares));
+    Position now = start.after(*Move::fromUci(u"e2e4"_s)).after(*Move::fromUci(u"e7e5"_s));
+    game.follow(now.squares);
+    check(game.game()->moveKnown && game.game()->now().fullmoves == 2, u"a game followed from the start is counted"_s);
+    for (const char* move : {"g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6", "e1g1", "f8e7"})
+        now = now.after(*Move::fromUci(QString(move)));
+    begun(game, sight(now.squares));
+    check(!game.game()->moveKnown && std::abs(game.game()->now().fullmoves - now.fullmoves) <= 1, u"after missed moves it is an estimate"_s);
+    game.setTurn(true);
+    check(game.setMove(17) && game.game()->moveKnown && game.game()->now().fullmoves == 17, u"until the user knows better"_s);
+    game.follow(now.after(*Move::fromUci(u"f1e1"_s)).after(*Move::fromUci(u"b7b5"_s)).squares);
+    check(game.game()->moveKnown && game.game()->now().fullmoves == 18, u"and counting goes on from there"_s);
+    check(!game.setMove(1) && game.game()->now().fullmoves == 18, u"a game cannot be younger than the moves seen"_s);
+    const Position seen = game.game()->now();
+    game.reread();
+    begun(game, sight(seen.squares));
+    check(game.game()->moveKnown && game.game()->now().fullmoves == 18, u"reading the same board again keeps the number"_s);
+    GameTracker other;
+    begun(other, sight(at(u"r2q1rk1/pp2bppp/2n1bn2/3p4/3P4/2NBBN2/PP3PPP/R2Q1RK1 w - - 0 12"_s).squares));
+    check(!other.game()->moveKnown && other.game()->now().fullmoves > 6, u"a game joined halfway is not at its first move"_s);
+}
+
+void checkLapses()
+{
+    using enum EngineKind;
+    const QList<Game> games = variousGames();
+    const auto planned = [&](EngineKind engine, const QVariantMap& changes, ruby::Lapse::Kind kind) {
+        const EngineSettings settings = settingsOf(engine, play(changes));
+        int count = 0;
+        for (int match = 0; match < 100; ++match) {
+            const Persona persona = varied(settings.persona, settings.variation, int(engine), match);
+            for (const Game& game : games)
+                count += momentOf(engine, settings, persona, game).lapse.kind() == kind;
+        }
+        return count / 1000.;
+    };
+    for (const EngineKind engine : {Ruby, Stockfish, Maia}) {
+        const QString name = traitsOf(engine).name;
+        for (const int chance : {0, 25, 50, 75, 100}) {
+            const double found = planned(engine, {{"liveHumanization", Instant}, {"mistakeChance", chance}, {"mistakeProtection", 1}}, ruby::Lapse::Mistake);
+            check(std::abs(found - chance / 100.) < 0.05, u"%1 plans mistakes on %2% of the moves: %3"_s.arg(name).arg(chance).arg(found));
+        }
+        equal(planned(engine, {{"mistakeChance", 100}, {"inaccuracyFrequency", 100}}, ruby::Lapse::None), 1., u"and none while it is off"_s);
+
+        const QVariantMap instant{{"liveHumanization", Instant}, {"mistakeChance", 40}, {"mistakeSeverity", int(Severity::Moderate)}, {"mistakeProtection", 1}};
+        int asUsual = 0;
+        for (int match = 0; match < 10; ++match) {
+            for (const Game& game : games) {
+                QVariantMap rated{{"rating", 1500}, {"humanization", Natural}};
+                const EngineTask before = askedFor(engine, game, rated, 1, match);
+                rated.insert(instant);
+                const EngineTask after = askedFor(engine, game, rated, 1, match);
+                const EngineSettings settings = settingsOf(engine, play(rated));
+                const Persona persona = varied(settings.persona, settings.variation, int(engine), match);
+                const bool errs = momentOf(engine, settings, persona, game).lapse.kind() != ruby::Lapse::None;
+                const auto own = [](EngineTask task) {
+                    task.options.removeIf([](const auto& option) {
+                        return std::ranges::any_of(ruby::LapseSettings, [&](const ruby::LapseSetting& setting) {
+                            return option.first == QLatin1StringView(setting.name.data(), qsizetype(setting.name.size()));
+                        });
+                    });
+                    return task;
+                };
+                const EngineTask& usual = after.before ? *after.before : after;
+                const bool same = own(before).options == own(usual).options && before.lines == usual.lines && before.depth == usual.depth
+                               && before.seconds == usual.seconds * (after.before ? 2 : 1);
+                const bool twice = after.before != nullptr;
+                asUsual += engine == Ruby      ? same && !twice
+                         : engine == Stockfish ? same && twice == errs
+                                               : same != errs && !twice;
+            }
+        }
+        equal(asUsual, 100, u"%1 is asked differently only for a mistake, and habits go on as before"_s.arg(name));
+    }
+    const QVariantMap always{{"liveHumanization", Instant}, {"mistakeChance", 100}, {"mistakeSeverity", int(Severity::Moderate)}, {"maximumLoss", 300}};
+    const auto with = [&](const QVariantMap& changes) {
+        QVariantMap all = always;
+        all.insert(changes);
+        return all;
+    };
+    const EngineTask wide = askedFor(Stockfish, games[2], with({{"rating", 1500}}), 1);
+    check(told(wide, u"Skill Level"_s) == u"20"_s && told(wide, u"UCI_LimitStrength"_s) == u"false"_s && wide.lines >= 15 && wide.depth >= 10,
+          u"Stockfish weighs many moves properly to err by the right amount"_s);
+    check(wide.before && told(*wide.before, u"UCI_LimitStrength"_s) + told(*wide.before, u"UCI_Elo"_s) == u"true1500"_s && wide.before->depth < wide.depth,
+          u"after it has chosen as it does at its rating"_s);
+    const EngineTask skilled = askedFor(Stockfish, games[2], with({{"skill", 3}}), 1);
+    check(skilled.before && told(*skilled.before, u"Skill Level"_s) == u"3"_s && skilled.before->seconds == 5 && skilled.seconds == 5,
+          u"or at its skill level, within the same time"_s);
+    const EngineTask limited = askedFor(Stockfish, games[2], with({{"depth", 6}}), 1);
+    check(limited.depth == 6 && !limited.before, u"and once is enough at full strength, within its depth"_s);
+    equal(askedFor(Ruby, games[2], always, 1).lines, 2, u"the best move is always asked for next to a mistake"_s);
+
+    const MoveChooser chooser(QCoreApplication::applicationDirPath() + u"/engines/ruby.bin"_s);
+    const Game middle = games[2];
+    const auto cost = [](const EngineLine& line) { return 30 - line.score.value; };
+    QList<EngineLine> lines;
+    for (const auto& [move, loss] : std::initializer_list<std::pair<const char*, int>>{
+             {"f1e1", 0}, {"a1c1", 12}, {"h2h3", 40}, {"d1d2", 75}, {"f3e5", 110}, {"d1c2", 140}, {"g2g4", 230}, {"d3h7", 320}, {"f3g5", 700}})
+        lines << candidate(30 - loss, QString(move) + u" a7a6"_s);
+    const auto choices = [&](const QVariantMap& changes) {
+        const EngineSettings settings = settingsOf(Stockfish, play(changes));
+        QHash<QString, int> counts;
+        for (int match = 0; match < 200; ++match) {
+            const Persona persona = varied(settings.persona, settings.variation, int(Stockfish), match);
+            const Moment moment = momentOf(Stockfish, settings, persona, middle);
+            const MoveChoice choice = chooser.choose(middle, {.lines = lines, .best = u"f1e1"_s}, {}, leewayLeft(Stockfish, settings, persona, moment), {});
+            ++counts[choice.lines[0].moves[0]];
+            const bool erred = choice.reason >= MoveChoice::Inaccuracy;
+            check(erred == (choice.lines[0].moves[0] != u"f1e1"_s) && (!erred || choice.lines[1].moves[0] == u"f1e1"_s), u"the best move is named next to a mistake"_s);
+            check(!erred || choice.loss == cost(choice.lines[0]), u"with what the mistake costs"_s);
+            check(choice.lines.size() == lines.size(), u"and no move gets lost"_s);
+        }
+        return counts;
+    };
+    const auto within = [&](const QHash<QString, int>& counts, int least, int most) {
+        return std::all_of(lines.begin(), lines.end(), [&](const EngineLine& line) {
+            return !counts.contains(line.moves[0]) || (cost(line) >= least && cost(line) <= most);
+        });
+    };
+    for (int severity = 0; severity < OwnSeverity; ++severity) {
+        const auto [least, most] = rangeOf(Severity(severity));
+        check(within(choices(with({{"mistakeSeverity", severity}})), least, most), u"mistakes keep to their severity %1"_s.arg(severity));
+    }
+    check(within(choices(with({{"mistakeSeverity", OwnSeverity}, {"leastMistake", 100}, {"greatestMistake", 160}})), 100, 160), u"also to one of the user's own"_s);
+    check(within(choices(with({{"mistakeSeverity", 4}, {"maximumLoss", 130}})), 110, 110), u"but the most that may be lost comes first"_s);
+    equal(choices(with({{"mistakeSeverity", 4}, {"maximumLoss", 0}, {"mistakeProtection", 1}})).value(u"d3h7"_s), 0, u"protection keeps pieces"_s);
+    check(choices(with({{"mistakeSeverity", 4}, {"maximumLoss", 0}, {"mistakeProtection", 0}})).value(u"d3h7"_s) > 0, u"which the user can do without"_s);
+    equal(choices({{"liveHumanization", Instant}, {"mistakeChance", 0}}).value(u"f1e1"_s), 200, u"no chance, no mistake"_s);
+    check(within(choices({{"liveHumanization", Instant}, {"mistakeChance", 0}, {"inaccuracyFrequency", 100}, {"mistakeSeverity", 2}}), 12, 60),
+          u"inaccuracies are smaller than mistakes"_s);
+    const auto named = [&](const QString& own, const QVariantMap& changes) {
+        const EngineSettings settings = settingsOf(Ruby, play(changes));
+        const Leeway leeway = leewayLeft(Ruby, settings, settings.persona, momentOf(Ruby, settings, settings.persona, middle));
+        return chooser.choose(middle, {.lines = lines, .best = own}, {}, leeway, {});
+    };
+    check(named(u"f3e5"_s, always).reason == MoveChoice::Mistake && named(u"f3e5"_s, always).loss == 110,
+          u"what Ruby Engine errs by is taken from its lines"_s);
+    check(named(u"f3g5"_s, with({{"rating", 1500}})).reason == MoveChoice::HeldBack, u"but a move beyond the limits comes from its rating"_s);
+    check(named(u"f1e1"_s, always).reason == MoveChoice::NoMistake, u"and its best move is no mistake"_s);
+
+    const EngineSettings weak = settingsOf(Stockfish, play(with({{"rating", 1500}})));
+    const auto replaced = [&](const QString& usual, int match) {
+        const EngineReport before{.lines = {candidate(50, u"b2b3 a7a6"_s), candidate(40, u"f3g5 a7a6"_s), candidate(35, u"f1e1 a7a6"_s),
+                                            candidate(30, u"d1c2 a7a6"_s), candidate(25, u"a1c1 a7a6"_s)}, .best = usual, .finished = true};
+        const Persona persona = varied(weak.persona, weak.variation, int(Stockfish), match);
+        return chooser.choose(middle, {.lines = lines, .best = u"f1e1"_s, .before = std::make_shared<const EngineReport>(before)}, {},
+                              leewayLeft(Stockfish, weak, persona, momentOf(Stockfish, weak, persona, middle)), {});
+    };
+    int stays = 0, errs = 0;
+    for (int match = 0; match < 50; ++match) {
+        const MoveChoice worse = replaced(u"f3g5"_s, match), unknown = replaced(u"b2b3"_s, match), alike = replaced(u"d1c2"_s, match);
+        stays += worse.lines[0].moves[0] == u"f3g5"_s && worse.reason == MoveChoice::HeldBack && worse.lines.size() == 5
+              && unknown.lines[0].moves[0] == u"b2b3"_s && unknown.reason == MoveChoice::EnginesBest
+              && alike.lines[0].moves[0] == u"d1c2"_s && alike.reason == MoveChoice::Mistake && alike.loss == 140;
+        for (const char* better : {"f1e1", "a1c1"}) {
+            const MoveChoice choice = replaced(QString(better), match);
+            errs += choice.reason == MoveChoice::Mistake && choice.loss >= 60 && choice.loss <= 150 && choice.lines[1].moves[0] == u"f1e1"_s;
+        }
+    }
+    equal(stays, 50, u"a weakened engine keeps a move that is no better than the mistake"_s);
+    equal(errs, 100, u"and errs in place of a better one"_s);
+
+    const auto popular = [](double likelihood, int outlook, const QString& moves) {
+        EngineLine line = candidate(outlook, moves);
+        line.likelihood = likelihood;
+        return line;
+    };
+    const QList<EngineLine> people{popular(0.5, 60, u"f1e1 a7a6"_s), popular(0.2, 70, u"a1c1 a7a6"_s), popular(0.15, -90, u"f3e5 a7a6"_s),
+                                   popular(0.02, -100, u"d1c2 a7a6"_s), popular(0.01, -900, u"d3h7 g8h7"_s)};
+    const EngineSettings maia = settingsOf(Maia, play(with({{"rating", 1500}})));
+    QHash<QString, int> counts;
+    bool converted = true;
+    for (int match = 0; match < 200; ++match) {
+        const Persona persona = varied(maia.persona, maia.variation, int(Maia), match);
+        const Leeway leeway = leewayLeft(Maia, maia, persona, momentOf(Maia, maia, persona, middle));
+        const MoveChoice choice = chooser.choose(middle, {.lines = people, .best = u"f1e1"_s}, {}, leeway, {});
+        ++counts[choice.lines[0].moves[0]];
+        converted &= choice.reason == MoveChoice::Mistake && choice.loss > 60 && choice.loss < 150;
+        equal(chooser.choose(middle, {.lines = people, .best = u"d3h7"_s}, {}, leeway, {}).lines[0].moves[0], u"d3h7"_s, u"a worse move of its own stays"_s);
+    }
+    check(converted, u"a forecast is converted into pawns"_s);
+    check(counts[u"f3e5"_s] > 3 * counts[u"d1c2"_s] && counts[u"d1c2"_s] > 0, u"Maia-3 errs the way people do, common mistakes first"_s);
+    check(holdsBack(Maia, maia, maia.persona, momentOf(Maia, maia, maia.persona, middle)) && !holdsBack(Maia, maia, maia.persona, {}),
+          u"and shows nothing before its own move is known"_s);
+}
+
+void checkFluid()
+{
+    using enum EngineKind;
+    const QList<Game> games = variousGames();
+    const auto chance = [&](EngineKind engine, const QVariantMap& changes, int move = 0) {
+        QVariantMap values{{"liveHumanization", Fluid}, {"fluidity", int(Fluidity::Pronounced)}};
+        values.insert(changes);
+        const EngineSettings settings = settingsAt(engine, settingsOf(engine, play(values)), move);
+        QList<double> chances;
+        for (const Game& game : games) {
+            double sum = 0;
+            for (int match = 0; match < 40; ++match)
+                sum += momentOf(engine, settings, varied(settings.persona, settings.variation, int(engine), match), game).lapses.chance / 40.;
+            chances << sum;
+        }
+        return chances;
+    };
+    const auto mean = [](const QList<double>& values) { return std::accumulate(values.begin(), values.end(), 0.) / double(values.size()); };
+    for (const EngineKind engine : {Ruby, Stockfish, Maia}) {
+        const QString name = traitsOf(engine).name;
+        const QList<double> usual = chance(engine, {{"rating", 1500}});
+        check(*std::ranges::max_element(usual) > 1.8 * *std::ranges::min_element(usual), u"%1 errs more in some positions than in others"_s.arg(name));
+        check(usual[3] > usual[0], u"complicated ones more than the first move"_s);
+        check(mean(chance(engine, {{"rating", 1000}})) > mean(usual) && mean(usual) > mean(chance(engine, {{"rating", 2400}})), u"and more at a lower rating"_s);
+        check(mean(chance(engine, {{"rating", 1500}, {"fluidity", int(Fluidity::Light)}})) < mean(usual), u"a light touch is lighter"_s);
+        const QVariantMap floating{{"rating", 1500}, {"floating", true}, {"floatingMode", 1},
+                                   {"ratingRanges", rowsOf({{"1-10", 2400}, {"11-20", 1700}, {"21+", 1000}})}};
+        const double first = mean(chance(engine, floating, 5)), then = mean(chance(engine, floating, 15)), last = mean(chance(engine, floating, 25));
+        check(first < then && then < last, u"%1 follows the floating rating: %2, %3, %4"_s.arg(name).arg(first).arg(then).arg(last));
+    }
+    const QVariantMap depths{{"floating", true}, {"depthRanges", rowsOf({{"1-10", 18}, {"11+", 4}})}};
+    check(mean(chance(Ruby, depths, 5)) < mean(chance(Ruby, depths, 15)), u"and the floating depth"_s);
+    check(mean(chance(Stockfish, {{"skill", 3}})) > mean(chance(Stockfish, {})), u"the skill level counts as well"_s);
 }
 
 void checkVariation()
@@ -703,7 +1053,7 @@ void checkTiming()
         const EngineSettings settings = settingsOf(engine, play(changes));
         QList<double> result;
         for (const Game& game : games)
-            result << delayFor(engine, settings, momentOf(game, settings.persona), calculation);
+            result << delayFor(engine, settings, momentOf(engine, settings, settings.persona, game), calculation);
         return result;
     };
     const QVariantMap rated{{"rating", 1500}};
@@ -745,7 +1095,7 @@ void checkTiming()
 
     const auto each = [](const Game& game, const QVariantMap& changes) {
         const EngineSettings settings = settingsOf(Ruby, play(changes));
-        return delaysFor(Ruby, settings, game, momentOf(game, settings.persona));
+        return delaysFor(Ruby, settings, game, momentOf(Ruby, settings, settings.persona, game));
     };
     for (const Game& game : games) {
         const QHash<QString, double> own = each(game, rated);
@@ -763,11 +1113,6 @@ void checkTiming()
     check(QSet<double>(first.begin(), first.end()).size() > 3, u"moves that do not suggest themselves take longer"_s);
 }
 
-EngineLine candidate(int score, const QString& moves, bool mate = false)
-{
-    return {.depth = 14, .score = {mate, score}, .moves = moves.split(u' ')};
-}
-
 void checkConfigs()
 {
     constexpr EngineKind kinds[] = {EngineKind::Ruby, EngineKind::Stockfish, EngineKind::Maia};
@@ -779,7 +1124,13 @@ void checkConfigs()
                           {"variationEvery", 3}, {"seed", 4711}, {"countdown", true}, {"countdownDisplay", 1}, {"automaticDelay", false}, {"pace", 3}, {"delay", 8},
                           {"shortestDelay", 2}, {"longestDelay", 25}, {"explainable", true}, {"simpleWins", true}, {"varied", true},
                           {"variety", 30}, {"vision", 3}, {"seconds", 5}, {"depth", 12}, {"threads", 1}, {"hash", 128}, {"skill", 7},
-                          {"opponent", 2100}, {"model", "79M"}, {"device", "CPU"}, {"temperature", 0.7}, {"topShare", 0.85}, {"history", false}};
+                          {"opponent", 2100}, {"model", "79M"}, {"device", "CPU"}, {"temperature", 0.7}, {"topShare", 0.85}, {"history", false},
+                          {"floating", true}, {"floatingMode", 1}, {"depthRanges", rowsOf({{"1-5", 4}, {"6", 3}, {"9+", 1}})},
+                          {"ratingRanges", rowsOf({{"3-9", 1900}, {"1-20", 1400}})}, {"liveHumanization", Fluid}, {"mistakeChance", 21},
+                          {"inaccuracyFrequency", 22}, {"blunderChance", 23}, {"mistakeSeverity", 5}, {"leastMistake", 24},
+                          {"greatestMistake", 240}, {"maximumLoss", 250}, {"mistakeProtection", 3}, {"fluidity", 3}, {"fluidIntensity", 26},
+                          {"fluidAdaptation", 27}, {"fluidComplexity", 28}, {"fluidProtection", 2}, {"fluidMildest", 29}, {"fluidGravest", 290},
+                          {"fluidLeastChance", 3}, {"fluidGreatestChance", 31}};
     const auto changed = [&](EngineKind engine, const auto& change) {
         QJsonObject root = QJsonDocument::fromJson(writeConfig(engine, set)).object();
         change(root);
@@ -794,7 +1145,7 @@ void checkConfigs()
         check(!config.values && config.fault.contains(name), u"%1 refuses “%2”: %3"_s.arg(idOf(engine), name, config.fault));
     };
 
-    const QHash<EngineKind, qsizetype> sizes{{EngineKind::Ruby, 34}, {EngineKind::Stockfish, 35}, {EngineKind::Maia, 35}};
+    const QHash<EngineKind, qsizetype> sizes{{EngineKind::Ruby, 56}, {EngineKind::Stockfish, 57}, {EngineKind::Maia, 57}};
     for (const EngineKind engine : kinds) {
         const EngineConfig own = readConfig(engine, writeConfig(engine, set));
         check(own.values && own.fault.isEmpty(), u"%1 reads its own file: %2"_s.arg(idOf(engine), own.fault));
@@ -828,7 +1179,23 @@ void checkConfigs()
         refuses(engine, u"profiles"_s, QJsonObject{{"solid", QJsonObject{{"originality", -1}}}});
         refuses(engine, u"explainable"_s, 1);
         refuses(engine, u"strength"_s, 1500);
-        check(!changed(engine, [](QJsonObject& root) { root["version"] = 3; }).values, u"a newer format is refused"_s);
+        refuses(engine, u"floatingMode"_s, u"skill"_s);
+        refuses(engine, u"mistakeChance"_s, 101);
+        refuses(engine, u"maximumLoss"_s, 20);
+        refuses(engine, u"mistakeSeverity"_s, 2);
+        refuses(engine, u"fluidIntensity"_s, 0);
+        refuses(engine, u"liveHumanization"_s, true);
+        for (const QJsonValue& ranges : {QJsonValue(3), QJsonValue(QJsonArray{5}), QJsonValue(QJsonArray{QJsonObject{{"moves", "1-5"}}}),
+                                         QJsonValue(QJsonArray{QJsonObject{{"moves", "5-1"}, {"value", 1500}}}),
+                                         QJsonValue(QJsonArray{QJsonObject{{"moves", "1-5"}, {"value", 9000}}}),
+                                         QJsonValue(QJsonArray{QJsonObject{{"moves", "1-5"}, {"value", 1500.5}}}),
+                                         QJsonValue(QJsonArray{QJsonObject{{"moves", "1-5"}, {"value", 1e300}}}),
+                                         QJsonValue(QJsonArray{QJsonObject{{"moves", "1-5"}, {"value", 1500}, {"depth", 3}}})})
+            refuses(engine, u"ratingRanges"_s, ranges);
+        QVariantMap unfinished = set;
+        unfinished["ratingRanges"] = rowsOf({{"1-5", 1500}, {"6-", 1400}, {"", 0}});
+        equal(int(readConfig(engine, writeConfig(engine, unfinished)).values->value("ratingRanges").toList().size()), 1, u"unfinished rows stay out of the file"_s);
+        check(!changed(engine, [](QJsonObject& root) { root["version"] = 4; }).values, u"a newer format is refused"_s);
         const EngineConfig old = changed(engine, [](QJsonObject& root) {
             root["version"] = 1;
             root["settings"] = QJsonObject{{"rating", 1500}, {"style", "aggressive"}, {"explainable", true}, {"variety", 80}};
@@ -982,6 +1349,117 @@ void checkChoice()
            u"an engine that holds back picks for itself"_s);
     expect(chooser.choose(middle, {.lines = wide, .best = u"d3h7"_s}, {}, {.most = 100}, {}), "b2b3", MoveChoice::Spared,
            u"and is held to what may be lost, not to its best"_s);
+}
+
+void checkExplanations()
+{
+    const auto why = [](const QString& fen, const QList<EngineLine>& lines, qsizetype index = 0, Explanation::Detail detail = Explanation::Standard,
+                        const QStringList& before = {}) { return explain(played(fen, before), lines, index, detail); };
+    struct Known { const char* fen; int score; const char* moves; bool tactical; const char* text; const char* before = nullptr; };
+    const Known known[] = {
+        {"r1bqk1nr/ppp2ppp/1bnp4/8/2BPP3/5N2/PP3PPP/RNBQK2R w KQkq - 1 7", 64, "c4b5 c8d7 b1c3 g8e7 e1g1 e8g8 h2h3 e7g6", true,
+         "Pins the knight on c6 to the king on e8."},
+        {"r1bqk1nr/ppp2ppp/1bnp4/8/2BPP3/5N2/PP3PPP/RNBQK2R w KQkq - 1 7", 66, "h2h3 g8f6 e1g1 f6e4 f1e1 e8g8 e1e4 d6d5", false,
+         "Keeps the bishop on c8 out of g4, where it could pin the knight on f3."},
+        {"rnbqkbnr/pp1p1ppp/4p3/8/3N1B2/8/PPP1PPPP/RN1QKB1R b KQkq - 0 4", 317, "e6e5 f4e5 d8a5 b1d2 a5e5 d2c4 e5c5 e2e4 a7a6 e4e5 b8c6 d4b3", true,
+         "Sacrifices the pawn on e5 to win a bishop."},
+        {"r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", 14, "f3g5 d7d5 e4d5 b7b5 c4b5 d8d5 b5c6 d5c6", true,
+         "Threatens Nxf7, which would fork the queen and the rook. It also protects the pawn on e4, which the knight on f6 was attacking."},
+        {"r1bqkbnr/pppp1p1p/2n3p1/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR b KQkq - 1 4", 34, "g8f6 g1e2 d7d6 h2h3 f8g7 d2d3 e8g8 e1g1", true,
+         "Stops the threat of mate on f7. It also develops the knight and covers e4 and d5."},
+        {"rnbqkb1r/ppp1pppp/5n2/3P4/8/2N5/PPPP1PPP/R1BQKBNR b KQkq - 2 3", -21, "f6d5 g1f3 c8f5 c3d5 d8d5 c2c4 d5a5 d1b3", true,
+         "Wins back the pawn on d5, so that material is level again."},
+        {"rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", -46, "d8d5 b1c3 d5a5 d2d4 c7c6 g1f3 g8f6 f1d3", true,
+         "Takes back the pawn on d5, so that no material is lost.", "e4d5"},
+        {"6k1/p5p1/7p/8/4Q3/7P/1r4PK/2q5 w - - 0 1", 0, "e4e8 g8h7 e8e4 h7g8 e4e8", true,
+         "Keeps giving check, so that the game ends in a draw by repetition."},
+        {"rnbqkb1r/pp2pppp/2p2n2/3p4/2PP4/2N2N2/PP2PPPP/R1BQKB1R b KQkq - 3 4", 33, "a2a4 c8f5 e2e3 h7h6 f1c4 e7e6 e1g1 f8b4", false,
+         "Holds back the advance b5, which would protect the pawn on c4.", "d5c4"},
+        {"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", -34, "c7c6 d2d4 d7d5 e4e5 c6c5 c2c3 c5d4 c3d4", false,
+         "Supports the pawn break d5, which will challenge the pawn on e4."},
+        {"rn1qkbnr/pp3ppp/4p3/2ppP3/2PP4/3Q1N2/PP3PPP/RNB1K2R b KQkq - 0 7", 8, "c5d4 f3d4 g8e7 b1c3 d5c4 d3c4 b8c6 d4c6 e7c6 e1g1", false,
+         "Trades a wing pawn for the pawn on d4, so that Black has more pawns in the center."},
+        {"rnbqkb1r/pp1ppppp/5n2/2p5/2PP4/8/PP2PPPP/RNBQKBNR w KQkq - 0 3", 42, "d4d5 b7b5 c4b5 a7a6 e2e3 e7e6 b1c3 e6d5 c3d5 c8b7 d5f6 d8f6", false,
+         "Puts a pawn in the center, where it controls c6 and e6."},
+        {"r4rk1/pp3ppp/2n1b3/8/8/2N1B3/PP3PPP/R4RK1 w - - 0 1", 3, "f1d1 a8d8 b2b3 f8e8 h2h3 e6f5 d1d8 e8d8", false,
+         "Takes control of the open d-file."},
+        {"8/3k4/8/8/3K4/8/3P4/8 w - - 0 1", 632, "d4d5 d7e7 d5c6 e7d8 d2d4 d8c8 c6d6 c8d8", false,
+         "Takes the opposition, so that Black's king has to give way."},
+        {"8/6k1/4B2b/p1pP2p1/1pP1q3/1P3Q2/5PK1/8 b - - 12 48", -55, "e4f4 d5d6 f4f3 g2f3 g7f6 d6d7 f6e7 f3g4", true,
+         "Moves the queen away from the attack of the queen on f3."},
+        {"r1bq1rk1/2ppbppp/p1n2n2/1p2p3/4P3/1BP2N2/PP1P1PPP/RNBQR1K1 b - - 0 8", -32,
+         "d7d5 e4d5 f6d5 f3e5 c6e5 e1e5 c7c6 e5e1 e7d6 d2d3 c8f5 b1d2", true, "Gives up a pawn, yet the game stays level."},
+        {"r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQ1RK1 b kq - 3 5", -35, "f6e4 d2d4 b7b5 a4b3 d7d5 d4e5 c8e6 c2c3", true,
+         "Takes the pawn on e4, although White can win a pawn back."},
+        {"r1bqkb1r/pppp1ppp/2n2n2/4p1N1/2B1P3/8/PPPP1PPP/RNBQK2R b KQkq - 5 4", -149, "f8c5 g5f7 c5f2 e1f1 d8e7 f7h8 d7d5 e4d5", false,
+         "Develops the bishop, covers d4 and clears the way for castling."},
+        {"rnbq1rk1/pp2ppbp/3p1np1/8/3NP3/2N1BP2/PPP3PP/R2QKB1R w KQ - 1 8", 63, "d1d2 b8c6 f1c4 c6d4 e3d4 c8e6 c4b3 d8d7 h2h4 b7b5 e1c1 a7a5",
+         false, "Clears the way for castling queenside."},
+        {"r1bq1rk1/ppp1bppp/2n2n2/3p4/3P4/2N1BN2/PP2BPPP/R2Q1RK1 w - - 0 1", -81, "f1e1 h7h6 e2b5 c6a5 f3e5 c8e6 b5f1 f8e8", false, ""},
+        {"rnbqkb1r/ppp1pp1p/5np1/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 0 4", -3, "c3d5 d8d5 e2e3 c7c5 g1e2 c5d4 e2c3 d5e5", false, "", "c4d5 f6d5"},
+        {"rnbqkb1r/ppp1pp1p/5np1/3P4/3P4/2N5/PP2PPPP/R1BQKBNR b KQkq - 0 4", -3, "c3d5 d8d5 e2e3 c7c5 g1e2 c5d4 e2c3 d5e5", true,
+         "Takes back the knight on d5.", "f6d5"},
+        {"rnbqkbnr/pppp1ppp/8/4p3/4PP2/8/PPPP2PP/RNBQKBNR b KQkq - 0 2", 44, "e5f4 f1c4 d7d6 d2d4 d8h4 e1f1 g7g5 b1c3", true,
+         "Takes the pawn on f4, although White gets compensation for it."},
+        {"r1bqkb1r/ppp2ppp/2n5/3p4/2Bpn3/5N2/PPP2PPP/RNBQR1K1 w kq - 0 7", -4, "c4d5 d8d5 b1c3 d5d7 c3e4 f8e7 c1g5 e8g8", true,
+         "Offers the bishop on d5 only for a moment, because the material comes back. It also attacks the knight on e4, which is pinned."},
+        {"r1bqkb1r/ppp2ppp/2p2n2/8/4P3/8/PPPP1PPP/RNBQKB1R w KQkq - 0 5", 201, "d2d3 f8c5 f1e2 f6g4 e2g4", true,
+         "Protects the pawn on e4, which the knight on f6 was attacking. It also opens the diagonal of the bishop on c1."},
+    };
+    for (const auto& [fen, score, moves, tactical, text, before] : known) {
+        const Explanation told = why(QString(fen), {candidate(score, QString(moves))}, 0, Explanation::Standard, QString(before).split(u' ', Qt::SkipEmptyParts));
+        equal(told.text, QString(text), u"%1 in %2"_s.arg(QString(moves).first(4), QString(fen)));
+        check(told.tactical == tactical, u"%1 is %2"_s.arg(QString(text), tactical ? u"tactical"_s : u"positional"_s));
+    }
+
+    const auto popular = [](const QString& move) { return EngineLine{.depth = 1, .likelihood = 0.5, .moves = {move}}; };
+    for (const auto& [fen, move] : std::initializer_list<std::pair<const char*, const char*>>{
+             {"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "h2h4"},
+             {"rn1qk2r/pp3ppp/3bpn2/3pN3/3P2b1/2P5/PP2BPPP/RNBQ1RK1 b kq - 3 8", "g4e2"},
+             {"r4k2/8/3p2Q1/p1p5/1p2P3/5P2/PPP1p3/1K5R w - - 0 36", "h1h8"}})
+        equal(why(QString(fen), {popular(QString(move))}).text, QString(), u"no reason is made up for %1 in %2"_s.arg(QString(move), QString(fen)));
+    equal(why(u"r5k1/4bppp/3p4/3Pp1P1/1n6/1Pq2P2/2B4P/2KR3R b - - 1 31"_s, {popular(u"c3c2"_s)}).text, u"This is checkmate."_s, u"mate needs no evaluation"_s);
+    const EngineLine expected{.depth = 6, .likelihood = 0.97, .moves = {u"e4d5"_s, u"f6d5"_s, u"g5f7"_s, u"e8f7"_s, u"d1f3"_s, u"f7e6"_s}};
+    equal(why(u"r1bqkb1r/ppp2ppp/2n2n2/3pp1N1/2B1P3/8/PPPP1PPP/RNBQK2R w KQkq - 0 5"_s, {expected}).text,
+          u"Takes the pawn on d5, which was attacking the bishop on c4."_s, u"moves that people are expected to play prove nothing"_s);
+
+    const QString bishop = known[2].fen;
+    const QList<EngineLine> unequal{candidate(317, QString(known[2].moves)), candidate(-20, u"g8f6 b1c3 d7d6 e2e4 a7a6 f1e2 f8e7 e1g1"_s)};
+    equal(why(bishop, unequal, 0, Explanation::Brief).text, u"Sacrifices a pawn to win a bishop."_s, u"a brief reason"_s);
+    equal(why(bishop, unequal, 0, Explanation::Detailed).text,
+          u"Sacrifices the pawn on e5 to win a bishop. The main line is e5 Bxe5 Qa5 Nd2 Qxe5 Nc4 Qc5 e4 a6 e5 Nc6 Nb3. "
+          "The next best move, Nf6, is about 3.4 pawns weaker."_s, u"a detailed reason"_s);
+    equal(why(bishop, unequal, 1).text, u"Develops the knight and covers e4 and d5. But e5 is clearly stronger."_s, u"the reason for a weaker move"_s);
+
+    const Game game = played(QString(known[0].fen), {});
+    const QList<EngineLine> lines{candidate(known[1].score, QString(known[1].moves)), candidate(known[0].score, QString(known[0].moves))};
+    const QString keepsOut = u"Keeps the bishop out of g4."_s, pins = u"Pins the knight to the king."_s;
+    Explainer explainer;
+    int told = 0;
+    QObject::connect(&explainer, &Explainer::explained, [&] { ++told; });
+    const auto settle = [&](int wanted, int longest = 30000) {
+        QElapsedTimer timer;
+        timer.start();
+        while (told < wanted && timer.elapsed() < longest)
+            QCoreApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents, 10);
+        return told;
+    };
+    explainer.explain(game, lines, 2, true);
+    equal(settle(1, 200), 0, u"nothing is explained while the feature is off"_s);
+    explainer.setDetail(Explanation::Brief);
+    explainer.explain(game, lines, 1, false);
+    equal(settle(1), 1, u"the first explanation"_s);
+    equal(explainer.of(u"h2h3"_s).text, keepsOut, u"which belongs to its move"_s);
+    equal(explainer.of(u"c4b5"_s).text, QString(), u"and only the moves shown are explained"_s);
+    explainer.explain(game, lines, 2, false);
+    equal(settle(2), 2, u"one more move to show is explained at once"_s);
+    equal(explainer.of(u"c4b5"_s).text + explainer.of(u"h2h3"_s).text, pins + keepsOut, u"and every move has a reason of its own"_s);
+    explainer.setDetail(Explanation::Standard);
+    equal(explainer.of(u"c4b5"_s).text, QString(), u"another level of detail starts afresh"_s);
+    explainer.explain(game, lines, 2, true);
+    explainer.forget();
+    equal(settle(3, 500), 2, u"an explanation that is no longer wanted is dropped"_s);
+    equal(explainer.of(u"c4b5"_s).text, QString(), u"and not shown for the next position"_s);
 }
 
 QList<DWORD> childProcesses(const QString& program)
@@ -1204,6 +1682,78 @@ void checkMaia(Bench& bench)
     }
 }
 
+void checkLive(Bench& bench, EngineKind engine)
+{
+    const MoveChooser chooser(QCoreApplication::applicationDirPath() + u"/engines/ruby.bin"_s);
+    const QList<Game> games = variousGames();
+    struct Answer { ruby::Lapse::Kind planned; MoveChoice choice; EngineReport report; };
+    const auto answer = [&](const Game& game, const QVariantMap& changes, int match = 0) {
+        QVariantMap values{{"seconds", 2}, {"model", "5M"}};
+        values.insert(changes);
+        const EngineSettings settings = settingsAt(engine, settingsOf(engine, play(values)), game.now().fullmoves);
+        const Persona persona = varied(settings.persona, settings.variation, int(engine), match);
+        const Moment moment = momentOf(engine, settings, persona, game);
+        const quint64 id = bench.analyze(taskFor(engine, settings, persona, moment, game, 1));
+        check(bench.wait(40000, [&] { return bench.finished(id); }), u"an answer while the settings change"_s);
+        const EngineReport report = bench.reports.last();
+        return Answer{moment.lapse.kind(), chooser.choose(game, report, {}, leewayLeft(engine, settings, persona, moment), {}), report};
+    };
+
+    const bool searches = engine != EngineKind::Maia;
+    const QVariantMap floating{{"floating", true}, {"depthRanges", rowsOf({{"1-14", searches ? 6 : 1}, {"15-20", searches ? 9 : 2}})}};
+    for (const auto& [game, wanted] : {std::pair(2, searches ? 6 : 1), {4, searches ? 9 : 2}, {2, searches ? 6 : 1}}) {
+        const EngineLine line = answer(games[game], floating).report.lines.value(0);
+        equal(searches ? line.depth : line.reach, wanted, u"the depth for move %1 reaches the engine"_s.arg(games[game].now().fullmoves));
+    }
+    equal(answer(games[0], {{"depth", searches ? 7 : 0}}).report.lines.value(0).reach > 0, searches, u"and is gone once it is switched off"_s);
+
+    for (const int rating : {searches ? 0 : 2600, 1500}) {
+        int planned = 0, made = 0, impossible = 0;
+        for (int match = 0; match < 3; ++match) {
+            for (const Game& game : games) {
+                const auto [plan, choice, report] = answer(game, {{"rating", rating}, {"depth", rating > 0 ? 0 : 9}, {"liveHumanization", Instant},
+                                                                  {"mistakeChance", 50}, {"mistakeSeverity", int(Severity::Moderate)},
+                                                                  {"maximumLoss", 300}, {"mistakeProtection", 1}}, match);
+                const bool erred = choice.reason >= MoveChoice::Inaccuracy;
+                planned += plan != ruby::Lapse::None;
+                made += erred;
+                impossible += choice.reason == MoveChoice::NoMistake;
+                equal(report.before != nullptr, engine == EngineKind::Stockfish && rating == 1500 && plan != ruby::Lapse::None, u"asked twice only if needed"_s);
+                check(!erred || (plan == ruby::Lapse::Mistake && choice.loss >= 10 && choice.loss <= 155),
+                      u"only planned mistakes within the limits, not one of %1"_s.arg(choice.loss));
+                if (!erred && rating != 1500)
+                    equal(choice.lines[0].moves[0], report.lines[0].moves[0], u"the best move whenever no mistake is made"_s);
+            }
+        }
+        check(planned >= 10 && impossible <= planned * 0.4, u"most planned mistakes are possible: not %1 of %2 at %3"_s.arg(impossible).arg(planned).arg(rating));
+        check(made >= planned * 0.5, u"and made: %1 of %2 at %3"_s.arg(made).arg(planned).arg(rating));
+        std::printf("%d of %d planned mistakes made at %d, %d not possible\n", made, planned, rating, impossible);
+    }
+    if (engine == EngineKind::Stockfish) {
+        const auto answered = [&](const QVariantMap& changes) {
+            const quint64 id = bench.analyze(asked(engine, Middle, 1, changes));
+            check(bench.wait(40000, [&] { return bench.finished(id); }), u"Stockfish answers"_s);
+            return bench.reports.last();
+        };
+        const QVariantMap rated{{"rating", 1800}};
+        const QVariantMap erring{{"rating", 1800}, {"liveHumanization", Instant}, {"mistakeChance", 100}, {"mistakeSeverity", 2}, {"maximumLoss", 300}};
+        const EngineReport both = answered(erring);
+        check(both.before && both.before->lines.size() == 4 && !both.before->best.isEmpty() && both.lines.size() >= 15 && both.lines[0].depth == 10,
+              u"first its usual move, then the mistake"_s);
+        const auto usual = answered(rated).lines.value(0);
+        const auto known = answered(rated).lines.value(0);
+        answered(erring);
+        const auto again = answered(rated).lines.value(0);
+        check(usual.nodes == again.nodes && usual.score == again.score, u"what it saw on the way is forgotten"_s);
+        check(known.nodes != usual.nodes, u"unlike what it saw for its usual moves"_s);
+    }
+    if (searches)
+        for (const Game& game : games) {
+            const Answer usual = answer(game, {{"depth", 9}});
+            equal(usual.report.best, usual.report.lines.value(0).moves.value(0), u"no mistakes once it is switched off"_s);
+        }
+}
+
 void checkEngine(const QString& program)
 {
     std::printf("%s\n", qPrintable(program));
@@ -1221,6 +1771,7 @@ void checkEngine(const QString& program)
         checkMaia(bench);
     else
         checkCalculation(bench, engine);
+    checkLive(bench, engine);
     check(childProcesses(program) == processes, u"other settings keep the process"_s);
 
     bench.reports.clear();
@@ -1349,8 +1900,10 @@ int misbehave(const QString& manner)
             out << "readyok\n";
         } else if (line.startsWith(u"go")) {
             ++searches;
-            if (manner == u"crashes")
+            if (manner == u"crashes" || (manner == u"stumbles" && searches == 2))
                 return 4;
+            if (manner == u"stumbles")
+                out << "info depth 2 multipv 1 score cp 5 pv e2e4\nbestmove e2e4\n";
             if (manner == u"babbles") {
                 out << "hello\ninfo depth\ninfo depth 1 multipv 2 score cp 3 pv e2e4\n\xff\xfe\ninfo depth 2 multipv 1 score cp 5 pv e2e4\n"
                     << "info depth 2 multipv 3 score cp 1 pv a2a3\nbestmove\n";
@@ -1397,6 +1950,16 @@ void checkMisbehaviour(const QString& self, const QString& folder)
     }
     {
         Bench bench;
+        bench.open(disguise(u"stumbles"_s));
+        EngineTask twice{.position = u"fen "_s + fen, .seconds = 1};
+        twice.before = std::make_shared<const EngineTask>(twice);
+        const quint64 id = bench.analyze(twice);
+        check(bench.wait(20000, [&] { return bench.finished(id); }), u"a crash between two searches is overcome"_s);
+        check(bench.interruptions.size() == 1 && bench.reports.last().before && bench.reports.last().lines.size() == 1,
+              u"without repeating the first"_s);
+    }
+    {
+        Bench bench;
         bench.open(disguise(u"babbles"_s));
         const quint64 id = bench.analyze(fen, 2, 1);
         check(bench.wait(20000, [&] { return bench.finished(id); }), u"nonsense does not hold up the engine"_s);
@@ -1431,10 +1994,15 @@ int main(int argc, char* argv[])
     checkSettings();
     checkHumanization();
     checkEffects();
+    checkFloating();
+    checkMoveNumbers();
+    checkLapses();
+    checkFluid();
     checkVariation();
     checkTiming();
     checkConfigs();
     checkChoice();
+    checkExplanations();
     QStringList engines;
     for (qsizetype i = 0; i + 1 < arguments.size(); i += 2) {
         if (arguments[i] == u"--games")

@@ -1,4 +1,5 @@
 #pragma once
+#include "FloatingStrength.h"
 #include "Moment.h"
 #include "MoveChooser.h"
 #include "MoveTiming.h"
@@ -25,7 +26,11 @@ struct EngineSettings {
 
     int skill = 20;
 
+    FloatingStrength floating;
+    ruby::Lapses lapses;
+
     int opponent = 0;
+    int lookAhead = 0;
     QString model;
     QString device;
     double temperature = 0;
@@ -40,11 +45,17 @@ struct EngineTraits {
     QString file;
     int lowestRating = 0;
     int highestRating = 0;
+    int leastDepth = 1;
+    int greatestDepth = 40;
     int farthestVision = 0;
     bool evaluates = true;
     QUrl license;
     QUrl source;
 };
+
+enum class LiveHumanization { Off, Instant, Fluid };
+enum class Severity { VerySubtle, Mild, Moderate, Significant, Severe, Custom };
+enum class Fluidity { Light, Balanced, Pronounced, Custom };
 
 int processors();
 int usualThreads();
@@ -52,8 +63,14 @@ int usualHash();
 
 EngineTraits traitsOf(EngineKind engine);
 EngineSettings settingsOf(EngineKind engine, const QVariantMap& values);
+StrengthTable strengthTable(EngineKind engine, FloatingStrength::Mode mode, const QVariantList& rows);
+std::pair<int, int> rangeOf(Severity severity);
+ruby::Lapses fluidOf(Fluidity fluidity);
 
-bool holdsBack(EngineKind engine, const EngineSettings& settings, const Persona& persona);
+EngineSettings settingsAt(EngineKind engine, EngineSettings settings, int move);
+Moment momentOf(EngineKind engine, const EngineSettings& settings, const Persona& persona, const Game& game);
+
+bool holdsBack(EngineKind engine, const EngineSettings& settings, const Persona& persona, const Moment& moment);
 Taste tasteLeft(EngineKind engine, const EngineSettings& settings, const Persona& persona, const Moment& moment);
 Leeway leewayLeft(EngineKind engine, const EngineSettings& settings, const Persona& persona, const Moment& moment);
 EngineTask taskFor(EngineKind engine, const EngineSettings& settings, const Persona& persona, const Moment& moment,

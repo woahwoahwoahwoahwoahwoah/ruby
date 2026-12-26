@@ -52,6 +52,31 @@ Settings {
     property int longestDelay: 30
     property int countdownDisplay: Advisor.Display.Delayed
 
+    property bool floating: false
+    property int floatingMode: Advisor.Floating.Depth
+    property var depthRanges: []
+    property var ratingRanges: []
+
+    property int liveHumanization: Advisor.Live.Off
+    property int mistakeChance: 15
+    property int inaccuracyFrequency: 0
+    property int blunderChance: 0
+    property int mistakeSeverity: Advisor.Severity.Moderate
+    property int leastMistake: 60
+    property int greatestMistake: 150
+    property int maximumLoss: 300
+    property int mistakeProtection: Advisor.Protection.Basic
+
+    property int fluidity: Advisor.Fluidity.Balanced
+    property int fluidIntensity: 55
+    property int fluidAdaptation: 50
+    property int fluidComplexity: 50
+    property int fluidProtection: Advisor.Protection.Basic
+    property int fluidMildest: 20
+    property int fluidGravest: 220
+    property int fluidLeastChance: 0
+    property int fluidGreatestChance: 35
+
     function anySeed() {
         return 1 + Math.floor(Math.random() * 99999)
     }
@@ -66,7 +91,14 @@ Settings {
             endgamePrecision: endgamePrecision, tacticalAwareness: tacticalAwareness, performanceVariation: performanceVariation,
             variation: variation, variationAmount: variationAmount, variationEvery: variationEvery, seed: seed,
             countdown: countdown, automaticDelay: automaticDelay, pace: pace, delay: delay, shortestDelay: shortestDelay,
-            longestDelay: longestDelay, countdownDisplay: countdownDisplay
+            longestDelay: longestDelay, countdownDisplay: countdownDisplay,
+            floating: floating, floatingMode: floatingMode, depthRanges: depthRanges, ratingRanges: ratingRanges,
+            liveHumanization: liveHumanization, mistakeChance: mistakeChance, inaccuracyFrequency: inaccuracyFrequency,
+            blunderChance: blunderChance, mistakeSeverity: mistakeSeverity, leastMistake: leastMistake,
+            greatestMistake: greatestMistake, maximumLoss: maximumLoss, mistakeProtection: mistakeProtection,
+            fluidity: fluidity, fluidIntensity: fluidIntensity, fluidAdaptation: fluidAdaptation,
+            fluidComplexity: fluidComplexity, fluidProtection: fluidProtection, fluidMildest: fluidMildest,
+            fluidGravest: fluidGravest, fluidLeastChance: fluidLeastChance, fluidGreatestChance: fluidGreatestChance
         }
     }
     function orders() {
@@ -80,8 +112,13 @@ Settings {
             profiles: {}, humanization: Advisor.Humanness.Off,
             variation: Advisor.Level.Off, variationAmount: 50, variationEvery: 1, seed: anySeed(), since: Advisor.match(),
             countdown: false, automaticDelay: true, pace: Advisor.Pace.Natural, delay: 5, shortestDelay: 1, longestDelay: 30,
-            countdownDisplay: Advisor.Display.Delayed
-        }, Advisor.habitsOf(Advisor.Humanness.Natural), values)
+            countdownDisplay: Advisor.Display.Delayed,
+            floating: false, floatingMode: Advisor.Floating.Depth, depthRanges: [], ratingRanges: [],
+            liveHumanization: Advisor.Live.Off, mistakeChance: 15, inaccuracyFrequency: 0, blunderChance: 0,
+            mistakeSeverity: Advisor.Severity.Moderate, maximumLoss: 300, mistakeProtection: Advisor.Protection.Basic,
+            fluidity: Advisor.Fluidity.Balanced
+        }, Advisor.habitsOf(Advisor.Humanness.Natural), Advisor.rangeOf(Advisor.Severity.Moderate),
+           Advisor.fluidOf(Advisor.Fluidity.Balanced), values)
         for (const name in all)
             root[name] = all[name]
     }
@@ -106,6 +143,30 @@ Settings {
             root[name] = habits[name]
         humanization = Advisor.Humanness.Custom
         root[habit] = value
+    }
+    function setLimit(name, value) {
+        const pairs = [["leastMistake", "greatestMistake"], ["fluidMildest", "fluidGravest"], ["fluidLeastChance", "fluidGreatestChance"]]
+        root[name] = value
+        for (const [least, most] of pairs) {
+            if (name === least && root[most] < value)
+                root[most] = value
+            if (name === most && root[least] > value)
+                root[least] = value
+        }
+    }
+    function setSeverity(severity) {
+        const range = Advisor.rangeOf(mistakeSeverity)
+        if (severity === Advisor.Severity.Custom && mistakeSeverity !== Advisor.Severity.Custom)
+            for (const name in range)
+                root[name] = range[name]
+        mistakeSeverity = severity
+    }
+    function setFluid(name, value) {
+        const all = fluidity === Advisor.Fluidity.Custom ? {} : Advisor.fluidOf(fluidity)
+        for (const key in all)
+            root[key] = all[key]
+        fluidity = Advisor.Fluidity.Custom
+        setLimit(name, value)
     }
     function useSeed(number) {
         since = Advisor.match()

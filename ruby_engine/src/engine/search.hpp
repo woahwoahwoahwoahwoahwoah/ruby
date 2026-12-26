@@ -12,6 +12,7 @@
 #include "endgame/syzygy.hpp"
 #include "engine/evaluation.hpp"
 #include "engine/judgement.hpp"
+#include "engine/lapses.hpp"
 #include "engine/time_manager.hpp"
 #include "engine/transposition_table.hpp"
 #include "neural/network.hpp"
@@ -53,6 +54,7 @@ struct SearchSettings {
   int rating = 0;
   Personality personality;
   Humanization humanization;
+  Lapses lapses;
   int tacticalVision = 0;
 };
 
@@ -69,9 +71,10 @@ class Search {
   Search(const Search&) = delete;
   Search& operator=(const Search&) = delete;
 
-  SearchResult run(const Position& pos, const SearchLimits& limits);
+  Lapse lapse(const Position& pos, const SearchLimits& limits, const Flow& flow) const;
+  SearchResult run(const Position& pos, const SearchLimits& limits, const Lapse& lapse = {});
 
-  void stop() { stop_.store(true, std::memory_order_relaxed); }
+  void stop() { halt_.store(Halt::Stopped, std::memory_order_relaxed); }
   void ponderhit();
 
   void prepare(const SearchLimits& limits);
@@ -98,6 +101,18 @@ class Search {
  private:
   friend class Worker;
 
+  enum class Halt { None, Finished, Stopped };
+
+  bool halted() const { return halt_.load(std::memory_order_relaxed) != Halt::None; }
+  void turn(Halt from, Halt to) { halt_.compare_exchange_strong(from, to, std::memory_order_relaxed); }
+  void finish() { turn(Halt::None, Halt::Finished); }
+
+  struct Memory;
+
+  void aim(const Judgement& judgement, const SearchLimits& limits);
+  Move usual_move(const Position& pos, const SearchLimits& limits, const std::vector<RootMove>& roots);
+  void swap_memory();
+
   std::uint64_t total_nodes() const;
   std::uint64_t total_tb_hits() const;
   double take_best_move_changes();
@@ -105,13 +120,14 @@ class Search {
   void rank_roots(const Position& pos, std::vector<RootMove>& roots);
 
   TranspositionTable table_;
+  std::unique_ptr<Memory> apart_;
   std::shared_ptr<const Network> network_ = Network::embedded();
   syzygy::Tablebases tablebases_;
   int probePieces_ = 0;
   bool rootInTables_ = false;
   std::vector<std::unique_ptr<Worker>> workers_;
   std::vector<std::thread> helpers_;
-  std::atomic<bool> stop_{false};
+  std::atomic<Halt> halt_{Halt::None};
   std::atomic<bool> pondering_{false};
   std::atomic<bool> stopOnPonderhit_{false};
   bool prepared_ = false;
@@ -119,6 +135,7 @@ class Search {
   SearchLimits limits_;
   int lines_ = 1;
   double reach_ = 0;
+  int fall_ = 0;
   Taste taste_;
   Value drawCost_ = 0;
   Key tasteKey_ = 0;

@@ -114,6 +114,42 @@ Flickable {
                 },
 
                 SettingsGroup {
+                    title: qsTr("Move explanations")
+                    note: qsTr("The reason for a move in plain English, taken from the board and the engine's analysis. The moves themselves stay the same.")
+                    SettingRow {
+                        label: qsTr("Explain the moves")
+                        note: qsTr("If no reason can be established, a move gets no explanation.")
+                        enabled: Preferences.advisor
+                        opacity: enabled ? 1 : 0.45
+                        RubySwitch { checked: Preferences.explainMoves; Accessible.name: parent.parent.label; onToggled: Preferences.explainMoves = checked }
+                    }
+                    SettingRow {
+                        label: qsTr("Show explanations in the overlay")
+                        note: qsTr("Below the board, or above or beside it if there is no room.")
+                        enabled: Preferences.advisor && Preferences.explainMoves && Preferences.advisorOnBoard
+                        opacity: enabled ? 1 : 0.45
+                        RubySwitch { checked: Preferences.explainOnBoard; Accessible.name: parent.parent.label; onToggled: Preferences.explainOnBoard = checked }
+                    }
+                    SettingRow {
+                        label: qsTr("Explanation detail")
+                        note: [qsTr("The main reason in a few words."), qsTr("The main reasons with the squares and pieces involved."),
+                               qsTr("Adds the background, the best reply and how the other moves compare.")][Preferences.explanationDetail]
+                        enabled: Preferences.advisor && Preferences.explainMoves
+                        opacity: enabled ? 1 : 0.45
+                        RubyFilter {
+                            value: Preferences.explanationDetail
+                            options: [
+                                { text: qsTr("Brief"), value: Advisor.Detail.Brief },
+                                { text: qsTr("Standard"), value: Advisor.Detail.Standard },
+                                { text: qsTr("Detailed"), value: Advisor.Detail.Detailed }
+                            ]
+                            onPicked: value => Preferences.explanationDetail = value
+                        }
+                    }
+                }
+            ]
+            second: [
+                SettingsGroup {
                     title: qsTr("Screen capture")
                     SettingRow {
                         label: qsTr("Display")
@@ -136,9 +172,8 @@ Flickable {
                             onMoved: Preferences.updateRate = value
                         }
                     }
-                }
-            ]
-            second: [
+                },
+
                 SettingsGroup {
                     title: qsTr("Detection")
                     SettingRow {

@@ -52,6 +52,11 @@ Advisor::Advisor(Session* session, QObject* parent)
         observe();
     });
 
+    connect(&m_explainer, &Explainer::explained, this, [this] {
+        if (state() == Showing)
+            present();
+    });
+
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { onEngine([](UciEngine* engine) { engine->close(); }); });
 
     m_engine->moveToThread(&m_thread);
@@ -117,6 +122,7 @@ QVariantMap Advisor::traitsOf(int engine)
 {
     const EngineTraits traits = ::traitsOf(kindOf(engine));
     return {{"name", traits.name}, {"lowestRating", traits.lowestRating}, {"highestRating", traits.highestRating},
+            {"leastDepth", traits.leastDepth}, {"greatestDepth", traits.greatestDepth},
             {"farthestVision", traits.farthestVision}, {"evaluates", traits.evaluates},
             {"license", traits.license}, {"source", traits.source}};
 }
@@ -140,6 +146,29 @@ QVariantMap Advisor::habitsOf(int humanness)
     return parts;
 }
 
+QVariantMap Advisor::fluidOf(int fluidity)
+{
+    const ruby::Lapses fluid = ::fluidOf(::Fluidity(fluidity));
+    return {{"fluidIntensity", fluid.fluid}, {"fluidAdaptation", fluid.adaptation}, {"fluidComplexity", fluid.complexity},
+            {"fluidProtection", fluid.protection}, {"fluidMildest", fluid.least}, {"fluidGravest", fluid.most},
+            {"fluidLeastChance", fluid.fewest}, {"fluidGreatestChance", fluid.frequent}};
+}
+
+QVariantMap Advisor::rangeOf(int severity)
+{
+    const auto [least, most] = ::rangeOf(::Severity(severity));
+    return {{"leastMistake", least}, {"greatestMistake", most}};
+}
+
+QVariantMap Advisor::tableOf(int engine, int mode, const QVariantList& rows)
+{
+    const StrengthTable table = strengthTable(kindOf(engine), mode == int(Floating::Rating) ? FloatingStrength::Rating : FloatingStrength::Depth, rows);
+    QVariantList told;
+    for (const StrengthRow& row : table.rows)
+        told << QVariantMap{{"moves", row.range ? row.range->moves() : QString()}, {"fault", row.fault}, {"note", row.note}};
+    return {{"rows", told}, {"ranges", table.ranges().size()}, {"rest", table.rest}, {"next", table.next}};
+}
+
 void Advisor::setConfig(const QVariantMap& config)
 {
     if (m_config == config)
@@ -148,20 +177,28 @@ void Advisor::setConfig(const QVariantMap& config)
     const bool enabled = config.value("enabled").toBool();
     const int wanted = config.value("several").toBool() ? std::clamp(config.value("candidates").toInt(), 1, 5) : 1;
     const EngineKind engine = kindOf(config.value("engine").toInt());
+    std::optional<Explanation::Detail> detail;
+    if (config.value("explain").toBool())
+        detail = Explanation::Detail(std::clamp<int>(config.value("detail").toInt(), Explanation::Brief, Explanation::Detailed));
     EngineSettings settings = settingsOf(engine, config.value("play").toMap());
     if (engine != m_employed)
         employ(engine);
     if (settings.variety != m_settings.variety)
         m_bookMove.clear();
     const bool timed = m_settings.timing != settings.timing;
-    m_settings.timing = settings.timing;
-    if (enabled != m_enabled || wanted != m_wanted || settings != m_settings)
+    const EngineSettings applied = settingsAt(engine, settings, m_position ? m_position->fullmoves : 1);
+    m_applied.timing = settings.timing;
+    if (enabled != m_enabled || wanted != m_wanted || applied != m_applied)
         m_search = None;
     m_enabled = enabled;
     m_wanted = wanted;
     m_settings = settings;
+    m_applied = applied;
+    const bool retell = detail != m_explainer.detail();
+    m_explainer.setDetail(detail);
     emit configChanged();
     emit personaChanged();
+    emit appliedChanged();
     emit ticked();
     operate();
     observe();
@@ -172,6 +209,8 @@ void Advisor::setConfig(const QVariantMap& config)
         if (m_seen && (state() == Thinking || state() == Waiting || state() == Showing))
             advise();
     }
+    if (retell && state() == Showing)
+        present();
 }
 
 void Advisor::operate()
@@ -183,8 +222,9 @@ void Advisor::operate()
     } else if (m_session->running() && m_failure.isEmpty()) {
         Game start;
         start.line << Position::initial();
-        const Persona persona = varied(m_settings.persona, m_settings.variation, int(m_employed), m_match);
-        m_program.options = taskFor(m_employed, m_settings, persona, momentOf(start, persona), start, m_wanted).options;
+        const EngineSettings first = settingsAt(m_employed, m_settings, 1);
+        const Persona persona = varied(first.persona, first.variation, int(m_employed), m_match);
+        m_program.options = taskFor(m_employed, first, persona, momentOf(m_employed, first, persona, start), start, m_wanted).options;
         onEngine([program = m_program](UciEngine* engine) { engine->open(program); });
     }
 }
@@ -262,6 +302,14 @@ void Advisor::chooseTurn(Side side)
         emit m_session->notice(Session::Neutral, tr("That side cannot be to move"), other.fault());
     }
     observe();
+}
+
+bool Advisor::chooseMove(int number)
+{
+    if (!m_seen || !m_tracker.setMove(number))
+        return false;
+    observe();
+    return true;
 }
 
 Sight Advisor::sightOf(const Session::Focus& seen)
@@ -426,6 +474,7 @@ void Advisor::meet(int match)
     if (match == m_match)
         return;
     m_match = match;
+    m_strength.clear();
     if (QSettings settings; settings.value(MatchesKey).toInt() < match)
         settings.setValue(MatchesKey, match);
     m_search = None;
@@ -448,9 +497,11 @@ void Advisor::leave()
     m_bookMove.clear();
     m_report = {};
     m_choice = {};
+    m_explainer.forget();
     m_moves.clear();
     m_delays.clear();
     m_statistics.clear();
+    emit appliedChanged();
 }
 
 void Advisor::advise()
@@ -486,12 +537,18 @@ void Advisor::advise()
 void Advisor::analyze()
 {
     const Game& game = *m_tracker.game();
-    m_persona = varied(m_settings.persona, m_settings.variation, int(m_employed), m_match);
-    m_moment = momentOf(game, m_persona);
-    EngineTask task = taskFor(m_employed, m_settings, m_persona, m_moment, game, m_wanted);
+    m_applied = settingsAt(m_employed, m_settings, game.now().fullmoves);
+    m_persona = varied(m_applied.persona, m_applied.variation, int(m_employed), m_match);
+    m_moment = momentOf(m_employed, m_applied, m_persona, game);
+    EngineTask task = taskFor(m_employed, m_applied, m_persona, m_moment, game, m_wanted);
     task.id = ++m_task;
-    if (m_bookMove.isEmpty() && m_settings.variety > 0 && m_traits.evaluates)
-        m_bookMove = m_chooser.bookMove(game, m_settings.variety);
+    if (m_moment.lapse.kind() != ruby::Lapse::None)
+        m_bookMove.clear();
+    else if (m_bookMove.isEmpty() && m_applied.variety > 0 && m_traits.evaluates)
+        m_bookMove = m_chooser.bookMove(game, m_applied.variety);
+    if (const QString now = strength(); m_settings.floating.on && std::exchange(m_strength, now) != now)
+        m_session->activity()->record(ActivityModel::Advice, tr("Strength of %1 set").arg(m_traits.name),
+                                      tr("%1 from move %2").arg(now).arg(game.now().fullmoves));
     m_report = {};
     m_choice = m_chooser.choose(game, m_report, {}, {}, m_bookMove);
     m_recorded = false;
@@ -500,14 +557,15 @@ void Advisor::analyze()
     m_asked = m_ready ? m_clock.elapsed() : -1;
     onEngine([task](UciEngine* engine) { engine->analyze(task); });
     schedule();
+    emit appliedChanged();
 }
 
 void Advisor::schedule()
 {
     if (!m_counting)
         return;
-    m_delay = delayFor(m_employed, m_settings, m_moment, m_calculation);
-    m_delays = hidden() ? QHash<QString, double>() : delaysFor(m_employed, m_settings, *m_tracker.game(), m_moment, m_calculation);
+    m_delay = delayFor(m_employed, m_applied, m_moment, m_calculation);
+    m_delays = hidden() ? QHash<QString, double>() : delaysFor(m_employed, m_applied, *m_tracker.game(), m_moment, m_calculation);
     m_tick.start();
     emit ticked();
 }
@@ -558,14 +616,15 @@ void Advisor::receive(const EngineReport& report)
             m_calculation = m_calculation > 0 ? 0.7 * m_calculation + 0.3 * seconds : seconds;
             emit ticked();
         }
-    } else if (holdsBack(m_employed, m_settings, m_persona)) {
+    } else if (holdsBack(m_employed, m_applied, m_persona, m_moment)) {
         return;
     }
     const auto legal = [this](const EngineLine& line) {
         const auto move = Move::fromUci(line.moves.first());
         return move && m_legal.contains(*move);
     };
-    const bool usable = !report.lines.isEmpty() && std::all_of(report.lines.begin(), report.lines.end(), legal);
+    const auto sound = [&](const EngineReport& answer) { return !answer.lines.isEmpty() && std::ranges::all_of(answer.lines, legal); };
+    const bool usable = sound(report) && (!report.before || sound(*report.before));
     if (usable && !report.finished && m_traits.evaluates) {
         const EngineLine& top = report.lines.first();
         const bool shallower = report.lines.size() == m_report.lines.size() && top.depth < m_report.lines.first().depth;
@@ -574,17 +633,19 @@ void Advisor::receive(const EngineReport& report)
     }
     if (usable) {
         m_report = report;
-        m_choice = m_chooser.choose(*m_tracker.game(), report, tasteLeft(m_employed, m_settings, m_persona, m_moment),
-                                    leewayLeft(m_employed, m_settings, m_persona, m_moment), m_bookMove);
+        m_choice = m_chooser.choose(*m_tracker.game(), report, tasteLeft(m_employed, m_applied, m_persona, m_moment),
+                                    leewayLeft(m_employed, m_applied, m_persona, m_moment), m_bookMove);
         tally();
     }
+    if (report.finished)
+        emit appliedChanged();
     if (m_seen)
         advise();
 }
 
 void Advisor::record()
 {
-    if (m_moves.isEmpty() || std::exchange(m_recorded, true))
+    if (m_moves.isEmpty() || m_choice.lines.isEmpty() || std::exchange(m_recorded, true))
         return;
     const QVariantMap first = m_moves.first().toMap();
     const EngineLine& line = m_choice.lines.first();
@@ -602,19 +663,78 @@ QString Advisor::scoreOf(const EngineLine& line) const
     return line.depth > 0 ? scoreText(line.score, m_position->whiteToMove) : tr("Book");
 }
 
+QString Advisor::strength() const
+{
+    if (m_employed == EngineKind::Maia) {
+        const QString rating = tr("Elo %1").arg(m_applied.rating > 0 ? m_applied.rating : m_traits.highestRating);
+        return m_applied.lookAhead == 0   ? rating
+               : m_applied.lookAhead == 1 ? tr("%1, looking one half-move ahead").arg(rating)
+                                          : tr("%1, looking %2 half-moves ahead").arg(rating).arg(m_applied.lookAhead);
+    }
+    if (m_applied.rating > 0)
+        return tr("Elo %1").arg(m_applied.rating);
+    const QString skill = m_employed == EngineKind::Stockfish && m_applied.skill < 20 ? tr("skill level %1").arg(m_applied.skill) : QString();
+    if (m_applied.depth > 0)
+        return tr("Depth %1").arg(m_applied.depth) + (skill.isEmpty() ? skill : u", "_s + skill);
+    return skill.isEmpty() ? tr("Full strength") : skill.first(1).toUpper() + skill.sliced(1);
+}
+
+QVariantMap Advisor::applied() const
+{
+    const Game* game = m_position && state() >= Thinking && state() < Over ? m_tracker.game() : nullptr;
+    QVariantMap told{{"strength", strength()}, {"move", game ? game->now().fullmoves : 0}, {"moveKnown", game && game->moveKnown}};
+    if (!game)
+        return told;
+    if (const auto range = m_settings.floating.at(game->now().fullmoves))
+        told["range"] = range->moves();
+    if (m_search == Done && !m_report.lines.isEmpty()) {
+        const EngineLine& top = m_report.lines.first();
+        const bool looks = m_employed == EngineKind::Maia;
+        if (const int reached = looks ? top.reach : top.depth; reached < (looks ? m_applied.lookAhead : m_applied.depth))
+            told["reached"] = reached;
+    }
+    const ruby::Lapses& lapses = m_moment.lapses;
+    if (!lapses.fluid)
+        return told;
+    static constexpr const char* Causes[][2] = {
+        {QT_TR_NOOP("a complicated position"), QT_TR_NOOP("a simple position")}, {QT_TR_NOOP("the opening"), QT_TR_NOOP("the opening")},
+        {QT_TR_NOOP("the endgame"), QT_TR_NOOP("the endgame")}, {QT_TR_NOOP("a king under pressure"), QT_TR_NOOP("safe kings")},
+        {QT_TR_NOOP("a decided game"), QT_TR_NOOP("an open game")}, {QT_TR_NOOP("material just lost"), QT_TR_NOOP("material just won")},
+        {QT_TR_NOOP("a forcing phase"), QT_TR_NOOP("a calm phase")}, {QT_TR_NOOP("a weaker spell"), QT_TR_NOOP("a stronger spell")},
+        {QT_TR_NOOP("tactical protection"), QT_TR_NOOP("tactical protection")}};
+    static_assert(std::size(Causes) == std::tuple_size_v<ruby::Influences>);
+    constexpr double Noticeable = 0.15;
+    QStringList more, fewer;
+    for (size_t i = 0; i < std::size(Causes); ++i)
+        if (const double by = m_moment.influences[i]; std::abs(by) >= Noticeable)
+            (by > 0 ? more : fewer) << tr(Causes[i][by < 0]);
+    told.insert({{"chance", lapses.chance}, {"inaccuracies", lapses.inaccuracies}, {"least", lapses.least}, {"most", lapses.most},
+                 {"more", more}, {"fewer", fewer}});
+    return told;
+}
+
 QString Advisor::reason() const
 {
     const auto next = Move::fromUci(m_choice.lines.value(1).moves.value(0));
     const QString other = next ? m_position->san(*next) : QString();
-    const bool limited = m_settings.rating > 0;
+    const bool limited = m_applied.rating > 0;
+    const auto lapse = [&](const QString& what) {
+        constexpr double Measurable = 5000;
+        return what + u' ' + (m_choice.loss < Measurable ? tr("%1 is %2 pawns better.").arg(other).arg(m_choice.loss / 100, 0, 'f', 2)
+                                                         : tr("%1 is far better.").arg(other));
+    };
     switch (m_choice.reason) {
     case MoveChoice::EnginesBest: break;
+    case MoveChoice::NoMistake: return tr("No mistake within the limits fits here.");
+    case MoveChoice::Inaccuracy: return lapse(tr("An intentional inaccuracy."));
+    case MoveChoice::Mistake: return lapse(tr("An intentional mistake."));
+    case MoveChoice::Blunder: return lapse(tr("An intentional blunder."));
     case MoveChoice::HeldBack:
-        return limited                                    ? tr("Chosen to play at %1.").arg(m_settings.rating)
+        return limited                                    ? tr("Chosen to play at %1.").arg(m_applied.rating)
                : m_persona.habits != ruby::Humanization{} ? tr("Chosen as a person might. The engine prefers %1.").arg(other)
-                                                          : tr("Chosen for skill level %1.").arg(m_settings.skill);
+                                                          : tr("Chosen for skill level %1.").arg(m_applied.skill);
     case MoveChoice::FromBook: return tr("From the opening book.");
-    case MoveChoice::ShortSighted: return tr("Tactics beyond %n moves are overlooked.", nullptr, m_settings.vision);
+    case MoveChoice::ShortSighted: return tr("Tactics beyond %n moves are overlooked.", nullptr, m_applied.vision);
     case MoveChoice::Inexact: return tr("Weighed roughly, as a person would. The engine prefers %1.").arg(other);
     case MoveChoice::Slip: return tr("An inaccuracy on purpose. The engine prefers %1.").arg(other);
     case MoveChoice::Spared: return tr("Blunder prevention kept %1 out.").arg(other);
@@ -648,9 +768,11 @@ void Advisor::present()
         const int at = m_whiteBelow ? square : 63 - square;
         return QPoint(at % 8, at / 8);
     };
+    m_explainer.explain(*m_tracker.game(), m_choice.lines, m_wanted, m_search == Done);
     QVariantList moves;
     for (qsizetype i = 0; i < std::min<qsizetype>(m_wanted, m_choice.lines.size()); ++i) {
         const EngineLine& line = m_choice.lines[i];
+        const Explanation explanation = m_explainer.of(line.moves.first());
         QStringList played;
         Position at = *m_position;
         for (const QString& text : line.moves.first(std::min<qsizetype>(LineLength, line.moves.size()))) {
@@ -665,6 +787,8 @@ void Advisor::present()
                              {"san", played.takeFirst()},
                              {"line", played.join(u' ')},
                              {"score", scoreOf(line)},
+                             {"explanation", explanation.text},
+                             {"tactical", explanation.tactical},
                              {"delay", m_delays.value(line.moves.first())},
                              {"from", shown(first.from)},
                              {"to", shown(first.to)},

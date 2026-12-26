@@ -1,5 +1,6 @@
 #include "GameTracker.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <utility>
 
@@ -119,6 +120,12 @@ bool laterOn(const Squares& before, const Squares& now)
     return true;
 }
 
+Squares menOf(Squares squares)
+{
+    std::ranges::sort(squares);
+    return squares;
+}
+
 QList<int> tinted(const std::array<QRgb, 64>& ground)
 {
     QList<int> result;
@@ -197,6 +204,23 @@ std::optional<Move> tintedMove(const Squares& squares, std::array<QRgb, 64> grou
 }
 }
 
+int likelyMove(const Squares& squares)
+{
+    const Squares home = Position::initial().squares;
+    int steps = 0, men = 0;
+    for (int i = 0; i < 64; ++i) {
+        const char piece = squares[i];
+        const int advanced = piece == 'P' ? 6 - i / 8 : i / 8 - 1;
+        men += piece != '.';
+        if (piece == 'P' || piece == 'p')
+            steps += advanced > 0 ? std::max(1, advanced - 1) : 0;
+        else
+            steps += piece != '.' && home[i] != piece;
+    }
+    const int lost = 32 - men;
+    return std::max(1, int(std::lround(0.66 * steps + 0.88 * lost + 0.036 * lost * lost - 0.45)));
+}
+
 GameTracker::Match GameTracker::compare(const Squares& labels) const
 {
     if (m_games.isEmpty())
@@ -250,6 +274,8 @@ GameTracker::Start GameTracker::begin(const Sight& sight, QString& fault)
             break;
         }
         Position position = Position::fromSquares(squares, true);
+        position.fullmoves = likelyMove(squares);
+        game.moveKnown = false;
         if (position.inCheck(false))
             position.whiteToMove = false;
         fault = position.fault();
@@ -293,9 +319,15 @@ GameTracker::Start GameTracker::begin(const Sight& sight, QString& fault)
     const auto known = std::find_if(m_games.begin(), m_games.end(), [&](const Game& other) {
         return same(other) || laterOn(other.now().squares, game.now().squares);
     });
-    const int reread = isStart(sight.labels) ? 0 : m_reread;
-    m_reread = 0;
-    game.match = known != m_games.end() ? known->match : reread ? reread : ++m_matches;
+    const bool goesOn = known != m_games.end();
+    const std::optional<Game> reread = std::exchange(m_reread, {});
+    const std::optional<Game> before = goesOn ? std::optional(*known) : isStart(sight.labels) ? std::nullopt : reread;
+    game.match = before ? before->match : ++m_matches;
+    if (before && !game.moveKnown && (goesOn || menOf(before->now().squares) == menOf(game.now().squares))) {
+        const int missed = goesOn ? likelyMove(game.now().squares) - likelyMove(before->now().squares) : 0;
+        game.line.first().fullmoves = before->now().fullmoves + std::max(0, missed);
+        game.moveKnown = before->moveKnown && (!goesOn || same(*before));
+    }
     m_games.removeIf(same);
     m_games.prepend(game);
     if (m_games.size() > GamesKept)
@@ -305,7 +337,7 @@ GameTracker::Start GameTracker::begin(const Sight& sight, QString& fault)
 
 void GameTracker::reread()
 {
-    m_reread = m_games.isEmpty() ? 0 : m_games.first().match;
+    m_reread = m_games.isEmpty() ? std::nullopt : std::optional(m_games.first());
     m_games.clear();
 }
 
@@ -345,5 +377,19 @@ bool GameTracker::setTurn(bool white, bool byHand)
     game.moves.clear();
     game.turnKnown = true;
     game.turnChosen = byHand;
+    return true;
+}
+
+bool GameTracker::setMove(int number)
+{
+    if (m_games.isEmpty())
+        return false;
+    Game& game = m_games.first();
+    const int change = number - game.now().fullmoves;
+    if (game.line.first().fullmoves + change < 1)
+        return false;
+    for (Position& position : game.line)
+        position.fullmoves += change;
+    game.moveKnown = true;
     return true;
 }

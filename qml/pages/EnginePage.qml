@@ -10,6 +10,9 @@ Flickable {
     readonly property var traits: Advisor.traitsOf(engine)
     readonly property EngineSettings play: Engines.current
     readonly property bool rated: play.rating > 0
+    readonly property string reach: play.floating ? qsTr("For all moves that Floating Depth / Elo leaves open.") : ""
+    signal strengthOpened
+    signal instantOpened
 
     contentWidth: width
     contentHeight: groups.height + 2 * Theme.gutter
@@ -71,6 +74,7 @@ Flickable {
                                          : qsTr("Measured in games against Stockfish's levels. Below the maximum the engine calculates less and misjudges moves now and then.")
                     SettingRow {
                         label: qsTr("Play like")
+                        note: root.reach
                         RubyFilter {
                             value: root.play.rating
                             options: [1200, 1800, 2500, 3000].filter(rating => rating <= root.traits.highestRating)
@@ -84,16 +88,14 @@ Flickable {
                         Row {
                             spacing: 14
                             RubyField {
-                                function show() { text = Qt.binding(() => root.rated ? String(root.play.rating) : "") }
-
                                 width: 76
+                                stored: root.rated ? String(root.play.rating) : ""
                                 placeholderText: qsTr("Maximum")
                                 horizontalAlignment: Text.AlignHCenter
                                 leftPadding: 4
                                 rightPadding: 4
                                 validator: RegularExpressionValidator { regularExpression: /\d{0,4}/ }
                                 Accessible.name: qsTr("Exact rating")
-                                Component.onCompleted: show()
                                 onEditingFinished: {
                                     const rating = parseInt(text)
                                     if (rating > 0)
@@ -127,6 +129,24 @@ Flickable {
                             onMoved: root.play.skill = value
                         }
                     }
+                    SettingRow {
+                        label: qsTr("Floating Depth / Elo")
+                        note: root.play.floating ? qsTr("%1.").arg(Effects.strength(Advisor.applied)) : qsTr("Another strength for each part of a game.")
+                        Row {
+                            spacing: 14
+                            RubySwitch {
+                                anchors.verticalCenter: parent.verticalCenter
+                                checked: root.play.floating
+                                Accessible.name: qsTr("Floating Depth / Elo")
+                                onToggled: {
+                                    root.play.floating = checked
+                                    if (checked)
+                                        root.strengthOpened()
+                                }
+                            }
+                            RubyButton { text: qsTr("Set up"); onClicked: root.strengthOpened() }
+                        }
+                    }
                 },
 
                 StyleGroup {
@@ -137,6 +157,11 @@ Flickable {
                 HumanizationGroup {
                     engine: root.engine
                     settings: root.play
+                },
+                InstantGroup {
+                    engine: root.engine
+                    settings: root.play
+                    onOpened: root.instantOpened()
                 },
                 VariationGroup { settings: root.play }
             ]
@@ -210,6 +235,7 @@ Flickable {
                     }
                     SettingRow {
                         label: qsTr("Depth limit")
+                        note: root.reach
                         value: root.play.depth > 0 ? root.play.depth : qsTr("None")
                         Amount {
                             from: 0; to: 40; stepSize: 1
@@ -244,7 +270,7 @@ Flickable {
                 SettingsGroup {
                     visible: root.maia
                     title: qsTr("Maia-3 model")
-                    note: qsTr("Maia-3 answers from one look at the board. It does not search, so there is no time, depth or tactical vision to set.")
+                    note: qsTr("Maia-3 answers from one look at the board, so there is no time or tactical vision to set. In place of a depth, Floating Depth / Elo can let it look ahead.")
                     SettingRow {
                         label: qsTr("Model")
                         note: Advisor.model !== "" ? qsTr("In use: %1").arg(Advisor.model) : qsTr("Not loaded")

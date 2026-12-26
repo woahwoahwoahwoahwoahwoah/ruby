@@ -124,6 +124,7 @@ void UciEngine::analyze(const EngineTask& task)
 {
     halt();
     m_task = task;
+    m_report = {};
     m_attempts = 0;
     next();
 }
@@ -235,7 +236,7 @@ void UciEngine::handle(const QString& line)
             m_offered << line.sliced(12).section(u" type "_s, 0, 0);
         else if (line == u"uciok") {
             m_introduced = false;
-            tell(m_task ? m_task->options : m_program.options);
+            tell(m_task ? asked().options : m_program.options);
             prepare();
         }
         break;
@@ -256,11 +257,11 @@ void UciEngine::handle(const QString& line)
             if (parsed->rank != m_block.size() + 1)
                 break;
             m_block << *parsed;
-            if (m_block.size() != m_task->lines)
+            if (m_block.size() != asked().lines)
                 break;
             const bool first = m_report.lines.isEmpty();
             m_report.lines = m_block;
-            if (parsed->depth == m_task->glance)
+            if (parsed->depth == asked().glance)
                 m_report.glance = m_block;
             if (!m_publish.isActive())
                 m_publish.start(first ? FirstReport : NextReport);
@@ -276,6 +277,11 @@ void UciEngine::handle(const QString& line)
     case Idle:
         break;
     }
+}
+
+const EngineTask& UciEngine::asked() const
+{
+    return m_task->before && !m_report.before ? *m_task->before : *m_task;
 }
 
 bool UciEngine::tell(const EngineOptions& options)
@@ -301,16 +307,20 @@ void UciEngine::next()
 {
     if (m_phase != Idle || !m_task)
         return;
-    if (tell(m_task->options + EngineOptions{{u"MultiPV"_s, QString::number(m_task->lines)}})) {
+    const EngineTask& task = asked();
+    if (std::exchange(m_knowsMore, false))
+        send(u"ucinewgame"_s);
+    if (tell(task.options + EngineOptions{{u"MultiPV"_s, QString::number(task.lines)}})) {
         prepare();
         return;
     }
     ++m_attempts;
     m_block.clear();
-    m_report = {.task = m_task->id};
-    const int time = m_task->seconds > 0 ? int(m_task->seconds * 1000) : Unlimited;
+    m_report = {.task = m_task->id, .before = m_report.before};
+    m_knowsMore = m_report.before != nullptr;
+    const int time = task.seconds > 0 ? int(task.seconds * 1000) : Unlimited;
     send(u"position "_s + m_task->position);
-    send(u"go movetime %1"_s.arg(time) + (m_task->depth > 0 ? u" depth %1"_s.arg(m_task->depth) : QString()));
+    send(u"go movetime %1"_s.arg(time) + (task.depth > 0 ? u" depth %1"_s.arg(task.depth) : QString()));
     m_told.remove(u"Seed"_s);
     enter(Searching, time < Unlimited ? time + SearchPatience : 0);
 }
@@ -318,10 +328,16 @@ void UciEngine::next()
 void UciEngine::finish(const QString& line)
 {
     m_publish.stop();
-    m_task.reset();
     m_report.best = line.section(u' ', 1, 1);
     m_report.finished = true;
     enter(Idle);
+    if (m_task->before && !m_report.before) {
+        m_report.before = std::make_shared<const EngineReport>(m_report);
+        m_attempts = 0;
+        next();
+        return;
+    }
+    m_task.reset();
     emit reported(m_report);
 }
 

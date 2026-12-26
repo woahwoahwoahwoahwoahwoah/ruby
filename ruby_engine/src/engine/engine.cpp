@@ -142,6 +142,12 @@ void Engine::register_options() {
     search_.seed(std::uint64_t(value));
     return true;
   });
+  for (const LapseSetting& setting : LapseSettings)
+    spin(std::string(setting.name), search_.settings.lapses.*setting.value, setting.least, setting.most,
+         [this, setting](int value, std::string&) {
+           search_.settings.lapses.*setting.value = value;
+           return true;
+         });
 
   spin("Tactical Vision", search_.settings.tacticalVision, 0, 50, [this](int value, std::string&) {
     search_.settings.tacticalVision = value;
@@ -246,16 +252,19 @@ bool Engine::set_position(std::string_view fen, const std::vector<std::string>& 
   wait();
   auto parsed = parse_fen(fen, error);
   if (!parsed) return false;
+  Flow flow;
   for (const std::string& text : moves) {
     const Move move = parse_uci(*parsed, text);
     if (!move) {
       if (error) *error = "illegal move " + text;
       return false;
     }
+    flow.follow(*parsed, move);
     parsed->make(move);
     parsed->trim_history();
   }
   position_ = *parsed;
+  flow_ = flow;
   return true;
 }
 
@@ -266,15 +275,16 @@ void Engine::new_game() {
 
 MoveDecision Engine::choose(const SearchLimits& limits) {
   MoveDecision decision;
-  const bool mayUseBook = useBook_ && !limits.infinite && !limits.ponder && limits.searchMoves.empty() &&
-                          position_.fullmove() <= bookDepth_;
+  const Lapse lapse = search_.lapse(position_, limits, flow_);
+  const bool mayUseBook = useBook_ && lapse.kind() == Lapse::None && !limits.infinite && !limits.ponder &&
+                          limits.searchMoves.empty() && position_.fullmove() <= bookDepth_;
   if (mayUseBook) decision.move = book_.choose(position_, bookVariety_);
   if (decision.move) {
     decision.fromBook = true;
     decision.pv = {decision.move};
     return decision;
   }
-  const SearchResult result = search_.run(position_, limits);
+  const SearchResult result = search_.run(position_, limits, lapse);
   decision.move = result.best;
   decision.ponder = result.ponder;
   decision.score = result.score;

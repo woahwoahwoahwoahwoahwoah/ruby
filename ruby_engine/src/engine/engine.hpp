@@ -103,6 +103,7 @@ class Engine {
   Humanness humanness_ = Humanness::Off;
   HabitChanges habitChanges_{};
   Position position_;
+  Flow flow_;
   std::vector<EngineOption> options_;
   std::thread worker_;
 };

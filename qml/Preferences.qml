@@ -42,6 +42,10 @@ Settings {
 
     property int advisorEngine: 0
 
+    property bool explainMoves: false
+    property bool explainOnBoard: true
+    property int explanationDetail: 1
+
     function restoreDefaults() {
         startOnLaunch = false
         stayOnTop = false
@@ -59,6 +63,9 @@ Settings {
         advisorOnBoard = true
         advisorSeveral = true
         advisorMoves = 3
+        explainMoves = false
+        explainOnBoard = true
+        explanationDetail = 1
         overlay = false
         overlayStyle = 0
         overlayTag = true

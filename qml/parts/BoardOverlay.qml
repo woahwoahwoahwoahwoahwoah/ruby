@@ -15,6 +15,7 @@ Window {
     readonly property bool advised: Preferences.advisor && Preferences.advisorOnBoard && Advisor.board === board?.id
     readonly property var moves: advised ? Advisor.moves : []
     readonly property bool roomAbove: box.y - margin >= Screen.virtualY
+    readonly property var tags: [boardTag, adviceTag].filter(tag => tag.visible)
 
     transientParent: null
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowTransparentForInput
@@ -85,6 +86,17 @@ Window {
                          + `M${x} ${y - r}V${y - c}L${x - c} ${y}H${x - r}M${a + r} ${y}H${a + c}L${a} ${y - c}V${y - r}`
                 }
             }
+        }
+    }
+
+    Loader {
+        active: root.advised && Preferences.explainMoves && Preferences.explainOnBoard
+        sourceComponent: MoveReasons {
+            board: root.board
+            room: Qt.rect(root.Screen.virtualX, root.Screen.virtualY, root.Screen.width, Math.min(root.Screen.height, root.Screen.desktopAvailableHeight))
+            above: root.tags.some(tag => tag.y === 0) ? root.margin + 4 : 12
+            below: root.tags.some(tag => tag.y > 0) ? root.margin + 4 : 12
+            moves: root.moves
         }
     }
 

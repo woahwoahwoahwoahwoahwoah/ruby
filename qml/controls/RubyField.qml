@@ -4,6 +4,13 @@ import QtQuick.Controls.Basic
 TextField {
     id: root
 
+    property string stored
+
+    function show() {
+        text = Qt.binding(() => stored)
+    }
+
+    text: stored
     implicitWidth: 220
     implicitHeight: Theme.controlHeight
     leftPadding: 10
@@ -15,8 +22,8 @@ TextField {
     font.pixelSize: Theme.bodySize
     verticalAlignment: Text.AlignVCenter
     Keys.onEscapePressed: event => {
-        event.accepted = text.length > 0
-        clear()
+        event.accepted = text !== stored
+        show()
     }
 
     background: Rectangle {

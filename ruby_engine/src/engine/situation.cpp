@@ -65,6 +65,18 @@ Situation situation_of(const Position& pos) {
   return result;
 }
 
+void Flow::follow(const Position& before, Move move) {
+  constexpr double Fading = 0.85;
+  constexpr double Forgetting = 0.93;
+  const Color mover = before.side_to_move();
+  const bool forcing = before.is_capture(move) || before.gives_check(move);
+  heat = Fading * heat + (1 - Fading) * forcing;
+  for (double& loss : lost) loss *= Forgetting;
+  if (before.is_capture(move)) lost[~mover] += SeeValue[before.captured_type(move)];
+}
+
+double Flow::setback(Color side) const { return share((lost[side] - lost[~side] - 60) / 250); }
+
 Condition condition_of(const Humanization& habits, const Situation& situation, int move, const Chance& person) {
   enum Subject { Form, Skills, Mood };
   constexpr double Openings = 0.1;

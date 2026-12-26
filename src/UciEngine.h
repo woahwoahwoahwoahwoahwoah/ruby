@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <array>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -26,11 +27,14 @@ struct EngineTask {
     double seconds = 0;
     int depth = 0;
     int glance = 0;
+    std::shared_ptr<const EngineTask> before;
 };
 
 struct EngineScore {
     bool mate = false;
     int value = 0;
+
+    bool operator==(const EngineScore&) const = default;
 };
 
 struct EngineLine {
@@ -47,6 +51,7 @@ struct EngineLine {
     QStringList moves;
 
     static std::optional<EngineLine> parse(const QString& text);
+    bool operator==(const EngineLine&) const = default;
 };
 
 struct EngineReport {
@@ -55,6 +60,7 @@ struct EngineReport {
     QList<EngineLine> glance;
     QString best;
     bool finished = false;
+    std::shared_ptr<const EngineReport> before;
 };
 
 class UciEngine : public QObject {
@@ -85,6 +91,7 @@ private:
     void send(const QString& command);
     void read();
     void handle(const QString& line);
+    const EngineTask& asked() const;
     bool tell(const EngineOptions& options);
     void prepare();
     void next();
@@ -98,6 +105,7 @@ private:
     Phase m_phase = Closed;
     bool m_open = false;
     bool m_introduced = false;
+    bool m_knowsMore = false;
     QHash<QString, QString> m_told;
     std::optional<EngineTask> m_task;
     int m_attempts = 0;

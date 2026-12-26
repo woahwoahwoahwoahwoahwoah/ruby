@@ -1,5 +1,6 @@
 #pragma once
 #include "Engines.h"
+#include "Explainer.h"
 #include "Session.h"
 #include <QThread>
 
@@ -28,6 +29,7 @@ class Advisor : public QObject {
     Q_PROPERTY(double recommendedDelay READ recommendedDelay NOTIFY ticked)
     Q_PROPERTY(double usualDelay READ usualDelay NOTIFY ticked)
     Q_PROPERTY(QStringList moods READ moods NOTIFY personaChanged)
+    Q_PROPERTY(QVariantMap applied READ applied NOTIFY appliedChanged)
     Q_PROPERTY(QVariantMap config READ config WRITE setConfig NOTIFY configChanged)
     Q_PROPERTY(int processors READ processors CONSTANT)
     Q_PROPERTY(int usualThreads READ usualThreads CONSTANT)
@@ -59,6 +61,24 @@ public:
     Q_ENUM(Pace)
     enum class Display { Delayed = MoveTiming::Delayed, Immediate = MoveTiming::Immediate };
     Q_ENUM(Display)
+    enum class Detail { Brief = Explanation::Brief, Standard = Explanation::Standard, Detailed = Explanation::Detailed };
+    Q_ENUM(Detail)
+    enum class Floating { Depth = FloatingStrength::Depth, Rating = FloatingStrength::Rating };
+    Q_ENUM(Floating)
+    enum class Live { Off = int(LiveHumanization::Off), Instant = int(LiveHumanization::Instant), Fluid = int(LiveHumanization::Fluid) };
+    Q_ENUM(Live)
+    enum class Severity {
+        VerySubtle = int(::Severity::VerySubtle), Mild = int(::Severity::Mild), Moderate = int(::Severity::Moderate),
+        Significant = int(::Severity::Significant), Severe = int(::Severity::Severe), Custom = int(::Severity::Custom)
+    };
+    Q_ENUM(Severity)
+    enum class Fluidity {
+        Light = int(::Fluidity::Light), Balanced = int(::Fluidity::Balanced), Pronounced = int(::Fluidity::Pronounced),
+        Custom = int(::Fluidity::Custom)
+    };
+    Q_ENUM(Fluidity)
+    enum class Protection { Off, Basic, Strong, Full };
+    Q_ENUM(Protection)
 
     explicit Advisor(Session* session, QObject* parent = nullptr);
     ~Advisor() override;
@@ -78,10 +98,11 @@ public:
     double delay() const { return m_delay; }
     double remaining() const { return std::max(0., m_delay - waited()); }
     double waited() const;
-    double recommendedDelay() const { return ::recommendedDelay(m_employed, m_settings, m_calculation); }
-    double usualDelay() const { return ::usualDelay(m_employed, m_settings, m_calculation); }
+    double recommendedDelay() const { return ::recommendedDelay(m_employed, m_applied, m_calculation); }
+    double usualDelay() const { return ::usualDelay(m_employed, m_applied, m_calculation); }
     Q_INVOKABLE int match() const { return state() >= AskTurn && state() < Over ? m_match : m_match + 1; }
     QStringList moods() const;
+    QVariantMap applied() const;
     QVariantMap config() const { return m_config; }
     void setConfig(const QVariantMap& config);
     int processors() const { return ::processors(); }
@@ -91,8 +112,12 @@ public:
     Q_INVOKABLE static QVariantMap traitsOf(int engine);
     Q_INVOKABLE static QVariantMap profileOf(int style);
     Q_INVOKABLE static QVariantMap habitsOf(int humanness);
+    Q_INVOKABLE static QVariantMap fluidOf(int fluidity);
+    Q_INVOKABLE static QVariantMap rangeOf(int severity);
+    Q_INVOKABLE static QVariantMap tableOf(int engine, int mode, const QVariantList& rows);
     Q_INVOKABLE void chooseSide(Advisor::Side side);
     Q_INVOKABLE void chooseTurn(Advisor::Side side);
+    Q_INVOKABLE bool chooseMove(int number);
     Q_INVOKABLE void retry();
     Q_INVOKABLE void showNow();
 
@@ -101,6 +126,7 @@ signals:
     void movesChanged();
     void ticked();
     void personaChanged();
+    void appliedChanged();
     void configChanged();
     void modelChanged();
 
@@ -134,6 +160,7 @@ private:
     void present();
     void record();
     QString scoreOf(const EngineLine& line) const;
+    QString strength() const;
     QString reason() const;
     void lookAway();
     void say(State state, const QString& headline, const QString& detail);
@@ -160,6 +187,8 @@ private:
     QVariantMap m_config;
     bool m_enabled = false;
     EngineSettings m_settings;
+    EngineSettings m_applied;
+    QString m_strength;
     int m_wanted = 3;
 
     GameTracker m_tracker;
@@ -186,6 +215,7 @@ private:
     QString m_bookMove;
     EngineReport m_report;
     MoveChoice m_choice;
+    Explainer m_explainer;
     bool m_recorded = false;
 
     QTimer m_tick;

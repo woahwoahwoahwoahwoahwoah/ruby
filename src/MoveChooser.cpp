@@ -18,6 +18,8 @@ constexpr int OutlookChange = 80;
 constexpr double StyleMargin = 30;
 constexpr double MostCharm = 20;
 constexpr double LeastSlip = 25;
+constexpr double LeastLapse = 10;
+constexpr double Rounding = 5;
 
 struct Character {
     bool recaptures = false;
@@ -39,6 +41,18 @@ double worth(const EngineLine& line)
     if (line.score.mate)
         return (line.score.value > 0 ? MateWorth : -MateWorth) - line.score.value;
     return line.score.value;
+}
+
+double centipawns(const EngineLine& line)
+{
+    constexpr double Delay = 10;
+    constexpr double Steepness = 0.00368208;
+    constexpr double Certain = 0.998;
+    if (line.score.mate)
+        return (line.score.value > 0 ? MateWorth : -MateWorth) - Delay * line.score.value;
+    if (!line.likelihood)
+        return line.score.value;
+    return 2 * std::atanh(std::clamp(line.score.value / 1000., -Certain, Certain)) / Steepness;
 }
 
 qsizetype indexOf(const QString& move, const QList<EngineLine>& lines)
@@ -198,6 +212,32 @@ void stayAmong(MoveChoice& choice, QList<double>& worths, const Leeway& leeway)
     worths.move(usual, 0);
     choice.reason = cost > 0 ? MoveChoice::Spared : MoveChoice::EnginesBest;
 }
+
+std::vector<double> lossesOf(const QList<EngineLine>& lines)
+{
+    std::vector<double> losses;
+    for (const EngineLine& line : lines)
+        losses.push_back(centipawns(line));
+    const double best = *std::ranges::max_element(losses);
+    for (double& loss : losses)
+        loss = best - loss;
+    return losses;
+}
+
+qsizetype mistakeAmong(const QList<EngineLine>& lines, const std::vector<double>& losses, const Game& game, const ruby::Lapse& planned)
+{
+    const auto position = positionOf(game);
+    std::vector<ruby::Move> moves;
+    std::vector<double> likelihoods;
+    for (const EngineLine& line : lines) {
+        moves.push_back(position ? ruby::parse_uci(*position, line.moves.first().toStdString()) : ruby::Move::none());
+        if (!moves.back())
+            return -1;
+        if (line.likelihood)
+            likelihoods.push_back(*line.likelihood);
+    }
+    return qsizetype(planned.choose(*position, moves, losses, likelihoods));
+}
 }
 
 struct MoveChooser::Knowledge {
@@ -222,6 +262,37 @@ QString MoveChooser::bookMove(const Game& game, int variety) const
 
 MoveChoice MoveChooser::choose(const Game& game, const EngineReport& report, const Taste& taste, const Leeway& leeway,
                                const QString& bookMove) const
+{
+    const ruby::Lapse& planned = leeway.lapse;
+    MoveChoice choice = usual(game, report.before ? *report.before : report, taste, leeway, bookMove);
+    if (planned.kind() == ruby::Lapse::None || report.lines.isEmpty() || choice.lines.isEmpty())
+        return choice;
+
+    const std::vector<double> losses = lossesOf(report.lines);
+    const qsizetype own = indexOf(choice.lines.first().moves.first(), report.lines);
+    const qsizetype mistake = leeway.own ? indexOf(report.best, report.lines) : mistakeAmong(report.lines, losses, game, planned);
+    if (own < 0 || mistake < 0)
+        return choice;
+    const qsizetype chosen = losses[size_t(mistake)] > losses[size_t(own)] ? mistake : own;
+    const double loss = losses[size_t(chosen)];
+    if (loss < LeastLapse && choice.reason == MoveChoice::EnginesBest)
+        choice.reason = MoveChoice::NoMistake;
+    if (loss < LeastLapse || loss > planned.most() + Rounding)
+        return choice;
+
+    choice = {.lines = report.lines,
+              .reason = planned.kind() == ruby::Lapse::Blunder   ? MoveChoice::Blunder
+                      : planned.kind() == ruby::Lapse::Mistake ? MoveChoice::Mistake
+                                                               : MoveChoice::Inaccuracy,
+              .loss = loss};
+    const qsizetype best = std::ranges::min_element(losses) - losses.begin();
+    choice.lines.move(best, 0);
+    choice.lines.move(chosen < best ? chosen + 1 : chosen, 0);
+    return choice;
+}
+
+MoveChoice MoveChooser::usual(const Game& game, const EngineReport& report, const Taste& taste, const Leeway& leeway,
+                              const QString& bookMove) const
 {
     MoveChoice choice{report.lines};
     QList<EngineLine>& lines = choice.lines;

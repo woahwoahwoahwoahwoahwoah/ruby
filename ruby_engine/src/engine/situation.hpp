@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <vector>
 
 #include "chess/position.hpp"
@@ -20,6 +21,14 @@ struct Situation {
 };
 
 Situation situation_of(const Position& pos);
+
+struct Flow {
+  double heat = 0;
+  std::array<double, ColorNb> lost{};
+
+  void follow(const Position& before, Move move);
+  double setback(Color side) const;
+};
 
 struct Condition {
   double form = 0;

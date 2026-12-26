@@ -13,6 +13,7 @@ constexpr int WideChoice = 8;
 constexpr double Scale = 400;
 constexpr double MostCharm = 30;
 constexpr double LeastSlip = 25;
+constexpr int NodesToLapse = 3000;
 constexpr double Never = -std::numeric_limits<double>::infinity();
 
 double share(double value) { return std::clamp(value, 0.0, 1.0); }
@@ -43,10 +44,21 @@ double worth(Value score) {
   return result;
 }
 
+double plain(Value score) {
+  constexpr double Mate = 10000;
+  constexpr double Known = 8000;
+  constexpr double Delay = 10;
+  if (score == ValueNone) return Never;
+  if (!is_decisive(score)) return score;
+  const Value size = std::abs(score);
+  const double result = size >= ValueMateInMaxPly ? Mate - Delay * ((ValueMate - size + 1) / 2) : Known;
+  return score > 0 ? result : -result;
+}
+
 }
 
 Judgement::Judgement(const Position& pos, int rating, const Personality& personality, const Humanization& habits,
-                     std::uint64_t seed)
+                     std::uint64_t seed, const Lapse& lapse)
     : position_(pos),
       habits_(habits),
       humane_(habits != Humanization{}),
@@ -54,7 +66,8 @@ Judgement::Judgement(const Position& pos, int rating, const Personality& persona
       chance_(Chance(seed).about(pos.key()).about(std::uint64_t(pos.game_ply()))),
       personality_(inclined(personality, habits.risk)),
       limit_(humane_ && habits.guard ? 40 + 3.6 * (100 - habits.guard) + 2.5 * handicap_.error : -Never),
-      effort_(price(rating) * (toll(personality_) + toll(habits))) {
+      effort_(price(rating) * (toll(personality_) + toll(habits))),
+      lapse_(lapse) {
   if (humane_) {
     situation_ = situation_of(pos);
     condition_ = condition_of(habits, situation_, pos.fullmove(), Chance(seed));
@@ -73,10 +86,12 @@ Judgement::Judgement(const Position& pos, int rating, const Personality& persona
   }
 }
 
-int Judgement::candidates() const {
+int Judgement::choices() const {
   if (slips_) return WideChoice;
   return handicap_.nodes || roughness_at_best(condition_) > 0 ? UsualChoice : 1;
 }
+
+int Judgement::candidates() const { return std::max(choices(), lapse_.candidates()); }
 
 double Judgement::reach() const {
   if (handicap_.nodes) return -Never;
@@ -85,7 +100,10 @@ double Judgement::reach() const {
 }
 
 std::uint64_t Judgement::nodes(int lines) const {
-  return std::uint64_t(double(handicap_.nodes) * lines / UsualChoice * std::exp2(condition_.form + effort_));
+  const bool lapses = lapse_.kind() != Lapse::None;
+  const double share = lapses ? 1 : double(lines) / UsualChoice;
+  const auto usual = std::uint64_t(double(handicap_.nodes) * share * std::exp2(condition_.form + effort_));
+  return usual && lapses ? std::max(usual, std::uint64_t(NodesToLapse) * lines) : usual;
 }
 
 std::vector<Value> Judgement::charms(const std::vector<Move>& moves) const {
@@ -107,8 +125,25 @@ std::vector<Value> Judgement::charms(const std::vector<Move>& moves) const {
   return result;
 }
 
+std::optional<std::size_t> Judgement::lapse(const std::vector<Candidate>& moves, Move usual) const {
+  std::vector<Move> all;
+  std::vector<double> losses;
+  double best = Never;
+  for (const Candidate& candidate : moves) {
+    all.push_back(candidate.move);
+    losses.push_back(plain(candidate.score) - (is_decisive(candidate.score) ? 0 : candidate.charm));
+    best = std::max(best, losses.back());
+  }
+  for (double& loss : losses) loss = best - loss;
+  const std::size_t own =
+      usual ? std::size_t(std::find(all.begin(), all.end(), usual) - all.begin()) : choose(moves);
+  const std::size_t planned = lapse_.choose(position_, all, losses);
+  if (losses[planned] > losses[own]) return planned;
+  return usual ? std::optional(own) : std::nullopt;
+}
+
 std::size_t Judgement::choose(const std::vector<Candidate>& moves) const {
-  const std::size_t count = std::min(moves.size(), std::size_t(candidates()));
+  const std::size_t count = std::min(moves.size(), std::size_t(choices()));
   std::vector<double> worths;
   double best = Never;
   double second = Never;
@@ -144,10 +179,12 @@ std::size_t Judgement::choose(const std::vector<Candidate>& moves) const {
   return chosen;
 }
 
-Value score_behind(Value best, double by) {
-  if (is_decisive(best)) return best - 1;
+Value score_behind(Value best, double by, int fall) {
+  if (fall >= ValueMateInMaxPly || (fall && is_loss(best))) return -ValueInfinite;
+  if (is_decisive(best)) return fall ? ValueMateInMaxPly - 1 : best - 1;
   const double wanted = (worth(best) - by) / Scale;
-  return wanted > -1 ? Value(Scale * std::atanh(wanted)) - 1 : -ValueInfinite;
+  const Value lowest = wanted > -1 ? Value(Scale * std::atanh(wanted)) - 1 : -ValueInfinite;
+  return fall ? std::min(lowest, best - fall - 1) : lowest;
 }
 
 }

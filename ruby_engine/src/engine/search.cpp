@@ -7,6 +7,7 @@
 #include <optional>
 #include <random>
 #include <thread>
+#include <utility>
 
 #include "chess/movegen.hpp"
 #include "endgame/endgame.hpp"
@@ -65,6 +66,20 @@ struct Frame {
 
 bool better_root(const RootMove& a, const RootMove& b) {
   return a.tableRank != b.tableRank ? a.tableRank > b.tableRank : a < b;
+}
+
+std::vector<Candidate> candidates_among(const std::vector<RootMove>& roots) {
+  std::vector<Candidate> found;
+  Value before = -ValueInfinite;
+  for (const RootMove& root : roots) before = std::max(before, root.previousScore);
+  for (const RootMove& root : roots) {
+    Value score = ValueNone;
+    if (root.score != -ValueInfinite) score = root.score;
+    else if (root.previousScore != -ValueInfinite && !found.empty() && found.front().score != ValueNone)
+      score = found.front().score - (before - root.previousScore);
+    found.push_back({root.pv[0], score, root.charm});
+  }
+  return found;
 }
 
 struct TrackedMoves {
@@ -145,6 +160,9 @@ class Worker {
   void start(const Position& pos, const std::vector<RootMove>& roots);
   void iterate();
   void report() const;
+  void rewind();
+  void restore(std::vector<RootMove> roots) { roots_ = std::move(roots); }
+  void swap(std::unique_ptr<Histories>& histories) { histories_.swap(histories); }
   const RootMove& settle(std::size_t chosen);
 
   std::uint64_t nodes() const { return nodes_.load(std::memory_order_relaxed); }
@@ -167,7 +185,7 @@ class Worker {
   template <bool Pv>
   Value quiesce(Frame* ss, Value alpha, Value beta);
 
-  bool stopped() const { return owner_.stop_.load(std::memory_order_relaxed) && hasMove_; }
+  bool stopped() const { return owner_.halted() && hasMove_; }
   std::optional<int> probe_tables(int depth);
   void poll_limits();
   void count_node() { nodes_.store(nodes() + 1, std::memory_order_relaxed); }
@@ -289,13 +307,13 @@ void Worker::poll_limits() {
   if (limits.nodes) {
     const std::uint64_t total = owner_.total_nodes();
     if (total >= limits.nodes) {
-      owner_.stop();
+      owner_.finish();
       return;
     }
     pollCountdown_ = int(std::clamp<std::uint64_t>((limits.nodes - total) / 2, 1, std::uint64_t(pollInterval_)));
   }
   if (owner_.pondering_.load(std::memory_order_relaxed)) return;
-  if (owner_.clock_.active() && owner_.clock_.elapsed() >= owner_.clock_.maximum()) owner_.stop();
+  if (owner_.clock_.active() && owner_.clock_.elapsed() >= owner_.clock_.maximum()) owner_.finish();
 }
 
 std::optional<int> Worker::probe_tables(int depth) {
@@ -967,7 +985,28 @@ void Worker::report() const {
   }
 }
 
+void Worker::rewind() {
+  const auto fresh = [this](const RootMove& root) { return root.depth > completedDepth_; };
+  if (!completedDepth_ || std::none_of(roots_.begin(), roots_.end(), fresh)) return;
+  for (RootMove& root : roots_) {
+    if (fresh(root) && root.score != -ValueInfinite && is_decisive(root.score)) continue;
+    root.score = root.reported = root.previousScore;
+    root.bound = Bound::Exact;
+    root.depth = std::min(root.depth, completedDepth_);
+  }
+  std::stable_sort(roots_.begin(), roots_.end(), better_root);
+}
+
 const RootMove& Worker::settle(std::size_t chosen) {
+  RootMove& root = roots_[chosen];
+  if (root.score == -ValueInfinite && root.previousScore == -ValueInfinite) {
+    root.score = root.most;
+    for (const RootMove& other : roots_)
+      if (other.score != -ValueInfinite) root.score = std::min(root.score, other.score);
+    root.reported = root.score;
+    root.bound = Bound::Upper;
+    root.depth = completedDepth_;
+  }
   const std::size_t last = std::size_t(owner_.settings.multiPv) - 1;
   if (chosen <= last) return roots_[chosen];
   const auto moved = roots_.begin() + std::ptrdiff_t(chosen);
@@ -1026,7 +1065,7 @@ void Worker::iterate() {
         for (; first != roots_.end(); ++first) first->score = first->previousScore = -ValueInfinite;
       };
       if (spare) {
-        alpha = score_behind(roots_.front().score, owner_.reach_);
+        alpha = score_behind(roots_.front().score, owner_.reach_, owner_.fall_);
         beta = roots_[std::size_t(pvIndex_ - 1)].score;
         const auto rest = std::stable_partition(roots_.begin() + pvIndex_, roots_.begin() + pvGroupEnd_,
                                                 [alpha](const RootMove& root) { return root.most > alpha; });
@@ -1080,8 +1119,8 @@ void Worker::iterate() {
     if (!main) continue;
 
     if (limits.mate && best.score >= ValueMateInMaxPly && ValueMate - best.score <= 2 * limits.mate)
-      owner_.stop();
-    if (limits.softNodes && nodes() >= limits.softNodes) owner_.stop();
+      owner_.finish();
+    if (limits.softNodes && nodes() >= limits.softNodes) owner_.finish();
 
     changes += owner_.take_best_move_changes();
     if (clock.active() && !owner_.stopOnPonderhit_.load(std::memory_order_relaxed)) {
@@ -1105,7 +1144,7 @@ void Worker::iterate() {
         if (owner_.pondering_.load(std::memory_order_relaxed))
           owner_.stopOnPonderhit_.store(true, std::memory_order_relaxed);
         else
-          owner_.stop();
+          owner_.finish();
       }
       deepen = owner_.pondering_.load(std::memory_order_relaxed) || elapsed <= target / 2;
     }
@@ -1113,6 +1152,14 @@ void Worker::iterate() {
   }
   finished_.store(true, std::memory_order_release);
 }
+
+struct Search::Memory {
+  Memory() : table(Megabytes), histories(std::make_unique<Histories>()) { histories->clear(); }
+
+  static constexpr std::size_t Megabytes = 4;
+  TranspositionTable table;
+  std::unique_ptr<Histories> histories;
+};
 
 Search::Search(std::size_t hashMegabytes, int threads) : table_(hashMegabytes) {
   set_threads(threads);
@@ -1161,6 +1208,7 @@ int Search::open_tablebases(const std::string& directories) {
 
 void Search::clear() {
   wait();
+  apart_.reset();
   table_.clear(threads());
   for (auto& worker : workers_) worker->clear();
   previousScore_ = ValueNone;
@@ -1175,7 +1223,7 @@ void Search::seed(std::uint64_t value) {
 
 void Search::prepare(const SearchLimits& limits) {
   wait();
-  stop_.store(false, std::memory_order_relaxed);
+  halt_.store(Halt::None, std::memory_order_relaxed);
   stopOnPonderhit_.store(false, std::memory_order_relaxed);
   pondering_.store(limits.ponder, std::memory_order_relaxed);
   prepared_ = true;
@@ -1264,15 +1312,42 @@ void Search::rank_roots(const Position& pos, std::vector<RootMove>& roots) {
   if (ranking->byDistance || roots.front().tableScore <= ValueDraw) probePieces_ = 0;
 }
 
-SearchResult Search::run(const Position& pos, const SearchLimits& limits) {
-  if (!prepared_) prepare(limits);
-  prepared_ = false;
-  const Judgement judgement(pos, settings.rating, settings.personality, settings.humanization, seed_);
+Lapse Search::lapse(const Position& pos, const SearchLimits& limits, const Flow& flow) const {
+  return lapse_for(settings.lapses, pos, flow, weakness_of(settings.rating, limits.depth), seed_);
+}
+
+void Search::aim(const Judgement& judgement, const SearchLimits& limits) {
   lines_ = std::max(settings.multiPv, judgement.candidates());
   reach_ = judgement.reach();
+  fall_ = judgement.fall();
   limits_ = limits;
   if (const std::uint64_t nodes = judgement.nodes(lines_))
     limits_.nodes = limits.nodes ? std::min(limits.nodes, nodes) : nodes;
+}
+
+Move Search::usual_move(const Position& pos, const SearchLimits& limits, const std::vector<RootMove>& roots) {
+  const Judgement judgement(pos, settings.rating, settings.personality, settings.humanization, seed_);
+  aim(judgement, limits);
+  const InfoHandler told = std::exchange(onInfo, nullptr);
+  Worker& worker = *workers_.front();
+  table_.new_search();
+  worker.start(pos, roots);
+  worker.iterate();
+  onInfo = told;
+  turn(Halt::Finished, Halt::None);
+  return worker.roots()[judgement.choose(candidates_among(worker.roots()))].pv[0];
+}
+
+void Search::swap_memory() {
+  if (!apart_) apart_ = std::make_unique<Memory>();
+  std::swap(table_, apart_->table);
+  workers_.front()->swap(apart_->histories);
+}
+
+SearchResult Search::run(const Position& pos, const SearchLimits& limits, const Lapse& lapse) {
+  if (!prepared_) prepare(limits);
+  prepared_ = false;
+  const Judgement judgement(pos, settings.rating, settings.personality, settings.humanization, seed_, lapse);
 
   std::vector<RootMove> roots;
   for (const ScoredMove& entry : LegalMoves(pos))
@@ -1281,8 +1356,7 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits) {
       roots.emplace_back(entry.move);
 
   const auto hold_answer = [&] {
-    while (!stop_.load(std::memory_order_relaxed) &&
-           (pondering_.load(std::memory_order_relaxed) || limits.infinite))
+    while (!halted() && (pondering_.load(std::memory_order_relaxed) || limits.infinite))
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
   };
   if (roots.empty()) {
@@ -1317,6 +1391,13 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits) {
 
   clock_.start(limits, pos.side_to_move(), pos.game_ply(), settings.moveOverhead, settings.ponder,
                judgement.share_of_time());
+  Move usual = Move::none();
+  if (settings.rating && lapse.kind() != Lapse::None) usual = usual_move(pos, limits, roots);
+  aim(judgement, limits);
+  if (usual) {
+    swap_memory();
+    limits_.start = Clock::now();
+  }
   table_.new_search();
   reportedNodes_ = 0;
   for (auto& worker : workers_) worker->start(pos, roots);
@@ -1336,17 +1417,20 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits) {
   }
 
   Worker& winner = best_worker();
-  Value before = -ValueInfinite;
-  for (const RootMove& root : winner.roots()) before = std::max(before, root.previousScore);
-  std::vector<Candidate> found;
-  for (const RootMove& root : winner.roots()) {
-    Value score = ValueNone;
-    if (root.score != -ValueInfinite) score = root.score;
-    else if (root.previousScore != -ValueInfinite && !found.empty() && found.front().score != ValueNone)
-      score = found.front().score - (before - root.previousScore);
-    found.push_back({root.pv[0], score});
+  std::optional<std::size_t> chosen;
+  if (lapse.kind() != Lapse::None) {
+    std::vector<RootMove> latest = winner.roots();
+    winner.rewind();
+    std::vector<Candidate> found;
+    for (const RootMove& root : winner.roots()) {
+      const bool ruled = rootInTables_ && std::abs(root.score) <= ValueTbWin;
+      found.push_back({root.pv[0], ruled ? root.tableScore : root.score == -ValueInfinite ? ValueNone : root.score, root.charm});
+    }
+    chosen = judgement.lapse(found, usual);
+    if (!chosen) winner.restore(std::move(latest));
   }
-  const RootMove& best = winner.settle(judgement.choose(found));
+  if (!chosen) chosen = judgement.choose(candidates_among(winner.roots()));
+  const RootMove& best = winner.settle(*chosen);
   SearchResult result;
   result.best = best.pv[0];
   result.pv = best.pv;
@@ -1372,6 +1456,7 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits) {
     const auto probe = table_.probe(table_key(next));
     if (probe.hit && next.is_legal(probe.entry.move)) result.ponder = probe.entry.move;
   }
+  if (usual) swap_memory();
   return result;
 }
 

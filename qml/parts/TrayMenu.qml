@@ -78,7 +78,7 @@ Window {
         }
     }
 
-    Item {
+    Casing {
         id: panel
         anchors.fill: parent
         focus: true
@@ -87,14 +87,6 @@ Window {
         Keys.onEscapePressed: root.hide()
         Keys.onDownPressed: (activeFocus || leave.activeFocus ? open : leave).forceActiveFocus(Qt.TabFocusReason)
         Keys.onUpPressed: (activeFocus || open.activeFocus ? leave : open).forceActiveFocus(Qt.TabFocusReason)
-
-        Facet {
-            anchors.fill: parent
-            topLeft: 10
-            bottomRight: 10
-            color: Theme.charcoal
-            line: Theme.edge
-        }
 
         Item {
             width: parent.width
@@ -131,22 +123,6 @@ Window {
                 text: qsTr("Exit")
                 glyph: "M0.5 0.5L9.5 9.5M9.5 0.5L0.5 9.5"
                 onClicked: root.exitChosen()
-            }
-        }
-
-        Shape {
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeColor: Theme.ruby
-                strokeWidth: 2
-                fillColor: "transparent"
-                joinStyle: ShapePath.MiterJoin
-                PathSvg {
-                    readonly property real right: root.width - 1
-                    readonly property real bottom: root.height - 1
-                    path: `M1 28V11L11 1H28M${right} ${bottom - 27}V${bottom - 10}L${right - 10} ${bottom}H${right - 27}`
-                }
             }
         }
     }

@@ -1,5 +1,6 @@
 #include "EngineConfig.h"
 #include <QCoreApplication>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <algorithm>
@@ -9,11 +10,11 @@ using namespace Qt::StringLiterals;
 
 namespace {
 constexpr auto Format = "ruby-engine-config"_L1;
-constexpr int Version = 2;
+constexpr int Version = 3;
 constexpr EngineKind Kinds[] = {EngineKind::Ruby, EngineKind::Stockfish, EngineKind::Maia};
 
 struct Field {
-    enum Type { Flag, Whole, Real, Word, Place, Profiles };
+    enum Type { Flag, Whole, Real, Word, Place, Profiles, Ranges };
 
     QString name;
     Type type = Flag;
@@ -32,6 +33,7 @@ QList<Field> fieldsOf(EngineKind engine)
 {
     static const QVariantList styles{u"off"_s, u"solid"_s, u"balanced"_s, u"aggressive"_s, u"tactical"_s, u"positional"_s, u"defensive"_s,
                                      u"creative"_s, u"universal"_s, u"endgame"_s, u"attacking"_s, u"counterattacking"_s, u"practical"_s};
+    static const QVariantList protections{u"off"_s, u"basic"_s, u"strong"_s, u"full"_s};
     const EngineTraits traits = traitsOf(engine);
     QList<Field> fields{
         {.name = u"rating"_s, .type = Field::Whole, .least = double(traits.lowestRating), .most = double(traits.highestRating), .orZero = true},
@@ -54,7 +56,30 @@ QList<Field> fieldsOf(EngineKind engine)
         {.name = u"simpleWins"_s},
         {.name = u"varied"_s},
         {.name = u"variety"_s, .type = Field::Whole, .least = 10, .most = 100},
-        {.name = u"threads"_s, .type = Field::Whole, .most = 1024}};
+        {.name = u"threads"_s, .type = Field::Whole, .most = 1024},
+        {.name = u"floating"_s},
+        {.name = u"floatingMode"_s, .type = Field::Place, .choices = {u"depth"_s, u"rating"_s}},
+        {.name = u"depthRanges"_s, .type = Field::Ranges, .least = double(traits.leastDepth), .most = double(traits.greatestDepth)},
+        {.name = u"ratingRanges"_s, .type = Field::Ranges, .least = double(traits.lowestRating), .most = double(traits.highestRating)},
+        {.name = u"liveHumanization"_s, .type = Field::Place, .choices = {u"off"_s, u"instant"_s, u"fluid"_s}},
+        {.name = u"mistakeChance"_s, .type = Field::Whole, .most = 100},
+        {.name = u"inaccuracyFrequency"_s, .type = Field::Whole, .most = 100},
+        {.name = u"blunderChance"_s, .type = Field::Whole, .most = 100},
+        {.name = u"mistakeSeverity"_s, .type = Field::Place,
+         .choices = {u"verySubtle"_s, u"mild"_s, u"moderate"_s, u"significant"_s, u"severe"_s, u"custom"_s}},
+        {.name = u"leastMistake"_s, .type = Field::Whole, .least = 10, .most = 1000},
+        {.name = u"greatestMistake"_s, .type = Field::Whole, .least = 10, .most = 1000},
+        {.name = u"maximumLoss"_s, .type = Field::Whole, .least = 50, .most = 1000, .orZero = true},
+        {.name = u"mistakeProtection"_s, .type = Field::Place, .choices = protections},
+        {.name = u"fluidity"_s, .type = Field::Place, .choices = {u"light"_s, u"balanced"_s, u"pronounced"_s, u"custom"_s}},
+        {.name = u"fluidIntensity"_s, .type = Field::Whole, .least = 1, .most = 100},
+        {.name = u"fluidAdaptation"_s, .type = Field::Whole, .most = 100},
+        {.name = u"fluidComplexity"_s, .type = Field::Whole, .most = 100},
+        {.name = u"fluidProtection"_s, .type = Field::Place, .choices = protections},
+        {.name = u"fluidMildest"_s, .type = Field::Whole, .least = 10, .most = 1000},
+        {.name = u"fluidGravest"_s, .type = Field::Whole, .least = 10, .most = 1000},
+        {.name = u"fluidLeastChance"_s, .type = Field::Whole, .most = 100},
+        {.name = u"fluidGreatestChance"_s, .type = Field::Whole, .most = 100}};
     for (const ruby::Habit& habit : ruby::Habits)
         if (engine != EngineKind::Maia || habit.value != &ruby::Humanization::timeVariation)
             fields << Field{.name = keyOf(habit.name), .type = Field::Whole, .most = double(habit.most)};
@@ -108,12 +133,38 @@ QJsonObject writtenProfiles(const QVariantMap& profiles, const QVariantList& sty
     return written;
 }
 
+std::optional<QVariant> rangesFrom(const QJsonValue& value, const Field& field)
+{
+    if (!value.isArray())
+        return {};
+    QVariantList rows;
+    for (const QJsonValue& entry : value.toArray()) {
+        const QJsonObject row = entry.toObject();
+        if (row.size() != 2 || !row[u"moves"_s].isString())
+            return {};
+        rows << QVariantMap{{"moves", row[u"moves"_s].toString()}, {"value", row[u"value"_s].toInt(int(field.least) - 1)}};
+    }
+    const bool valid = strengthTable(rows, int(field.least), int(field.most)).ranges().size() == rows.size();
+    return valid ? std::optional<QVariant>(rows) : std::nullopt;
+}
+
+QJsonArray writtenRanges(const QVariantList& rows, const Field& field)
+{
+    QJsonArray written;
+    for (const StrengthRange& range : strengthTable(rows, int(field.least), int(field.most)).ranges())
+        written << QJsonObject{{"moves"_L1, range.moves()}, {"value"_L1, range.value}};
+    return written;
+}
+
 QString wanted(const Field& field)
 {
     if (field.type == Field::Flag)
         return tr("“%1” must be true or false.").arg(field.name);
     if (field.type == Field::Profiles)
         return tr("“%1” must name styles with the parts changed in them, like {\"solid\": {\"kingSafety\": 80}}.").arg(field.name);
+    if (field.type == Field::Ranges)
+        return tr("“%1” must list moves with a whole number from %2 to %3, like [{\"moves\": \"1-5\", \"value\": %3}].")
+            .arg(field.name).arg(field.least).arg(field.most);
     if (!field.choices.isEmpty()) {
         QStringList choices;
         for (const QVariant& choice : field.choices)
@@ -139,6 +190,8 @@ std::optional<QVariant> valueOf(const Field& field, const QJsonValue& value)
     }
     case Field::Profiles:
         return profilesFrom(value, field.choices);
+    case Field::Ranges:
+        return rangesFrom(value, field);
     case Field::Whole:
     case Field::Real:
         break;
@@ -193,6 +246,7 @@ QByteArray writeConfig(EngineKind engine, const QVariantMap& values)
         case Field::Word: settings[field.name] = value.toString(); break;
         case Field::Place: settings[field.name] = field.choices.value(value.toInt()).toString(); break;
         case Field::Profiles: settings[field.name] = writtenProfiles(value.toMap(), field.choices); break;
+        case Field::Ranges: settings[field.name] = writtenRanges(value.toList(), field); break;
         }
     }
     return QJsonDocument(QJsonObject{{"format"_L1, Format}, {"version"_L1, Version}, {"engine"_L1, idOf(engine)}, {"settings"_L1, settings}})

@@ -28,7 +28,7 @@ SettingsGroup {
     }
 
     title: qsTr("Configurations")
-    note: qsTr("All the settings on this page as a JSON file. It works for %1 only.").arg(engineName)
+    note: qsTr("All settings of %1 as a JSON file. It works for this engine only.").arg(engineName)
     onEngineChanged: {
         field.clear()
         refresh()

@@ -10,8 +10,11 @@ SettingsGroup {
     readonly property bool maia: engine === Advisor.Maia
     readonly property bool atMaximum: settings.rating === 0 && (!stockfish || settings.skill === 20)
 
-    title: qsTr("Humanization")
+    title: qsTr("Prolonged Humanization")
     note: maia ? qsTr("Maia-3 already errs as people do. Ruby lets it be a slightly stronger or weaker person from move to move, and on average the rating stays the same.")
+        : settings.floating
+            ? qsTr("%1 Where Floating Depth / Elo sets a rating, that stays the same on average. Without a rating this makes the engine weaker.")
+                  .arg(stockfish ? qsTr("The search of Stockfish stays as it is.") : qsTr("Built into Ruby Engine."))
         : !stockfish && atMaximum
             ? qsTr("Built into Ruby Engine. Form, attention and habits decide how exactly it compares moves. At maximum strength this makes it weaker.")
         : !stockfish
@@ -39,7 +42,7 @@ SettingsGroup {
 
         SliderGrid {
             entries: root.maia ? Personalities.habits.filter(habit => habit.key !== "thinkingTimeVariation") : Personalities.habits
-            idle: root.stockfish && root.settings.rating > 0
+            idle: root.stockfish && root.settings.rating > 0 && !root.settings.floating
                 ? { thinkingTimeVariation: qsTr("At a rating Stockfish calculates to a fixed depth. This applies again at the maximum.") } : {}
             values: root.settings.humanization === Advisor.Humanness.Custom ? root.settings.values()
                                                                             : Advisor.habitsOf(root.settings.humanization)

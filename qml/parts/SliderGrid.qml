@@ -53,6 +53,8 @@ Column {
                     color: cell.active ? Theme.text : Theme.textFaint
                     text: {
                         const value = Math.round(slider.value)
+                        if (cell.modelData.shown)
+                            return cell.modelData.shown(value)
                         const sign = cell.modelData.least < 0 && value > 0 ? "+" : value < 0 ? "\u2212" : ""
                         return sign + Math.abs(value) + (cell.modelData.unit ?? "")
                     }
