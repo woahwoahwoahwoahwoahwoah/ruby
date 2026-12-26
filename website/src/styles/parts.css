@@ -1,0 +1,88 @@
+.bar { position: sticky; top: 0; z-index: 10; height: var(--bar); background: var(--charcoal); border-bottom: 1px solid var(--hairline) }
+.bar-inner { display: flex; align-items: center; gap: 32px; width: min(100%, 1440px); height: 100%; margin-inline: auto; padding-inline: var(--gap) }
+.brand { display: flex; align-items: center; gap: 10px; font: 600 1.15rem var(--display); text-decoration: none }
+.tabs { display: flex; align-self: stretch; flex: 1 }
+.tabs a { position: relative; display: flex; align-items: center; padding-inline: 14px; color: var(--muted); font-size: .92rem; text-decoration: none }
+.tabs a:hover, .tabs [aria-current] { color: var(--text) }
+.tabs a::after { content: ""; position: absolute; inset: auto 8px -1px; height: 4px; background: linear-gradient(105deg, var(--ruby-lit) 45%, var(--ruby) 45%); clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 100%, 0 100%); transform: scaleX(0); transition: transform .22s var(--out) }
+.tabs a:hover::after { transform: scaleX(.4) }
+.tabs [aria-current]::after { transform: none }
+.menu { display: none }
+
+.button { --face: var(--ruby); display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 22px; background: var(--face); color: #fff; font: 600 .98rem/1.2 var(--sans); text-align: center; text-decoration: none; border: 0; cursor: pointer; clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); transition: background .15s }
+.button:hover { --face: var(--ruby-lit); color: #fff }
+.button:active { --face: var(--ruby-deep) }
+.button:focus-visible { outline-offset: -5px }
+.button.plain { --face: var(--edge); position: relative; isolation: isolate; font-weight: 400; clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%) }
+.button.plain::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: var(--graphite); clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut) + .4px), calc(100% - var(--cut) + .4px) 100%, 0 100%); transition: background .15s }
+.button.plain:hover::before { background: var(--raised) }
+.bar-download { min-height: 34px; padding: 6px 16px; font-size: .9rem; --cut: 7px }
+.actions { display: flex; flex-wrap: wrap; gap: 12px }
+
+.next { display: inline-block; padding: 1px 8px 2px; border: 1px solid #6b5330; color: var(--amber); font: 500 .75rem/1.4 var(--sans); letter-spacing: 0; vertical-align: .16em; white-space: nowrap }
+.released .next, .released [data-upcoming] { display: none }
+
+.board { width: 100%; aspect-ratio: 1 }
+.board .light { fill: var(--square-light) }
+.board .dark { fill: var(--square-dark) }
+.board.site .light { fill: #E9EDD0 }
+.board.site .dark { fill: #6F8F55 }
+.arrow text { fill: #fff; font: 600 17px var(--figures); text-anchor: middle; font-variant-numeric: tabular-nums }
+
+.scroll { overflow-x: auto; scrollbar-width: thin }
+table { width: 100%; border-collapse: collapse; font-size: .95rem; line-height: 1.5 }
+th, td { padding: 12px 20px 12px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--hairline) }
+thead th { padding-block: 8px; color: var(--faint); font-weight: 400; font-size: .875rem; border-color: var(--edge) }
+tbody th { font-weight: 600; color: var(--text) }
+td { color: var(--muted) }
+kbd { display: inline-block; min-width: 1.7em; padding: 1px 7px 2px; background: var(--raised); border: 1px solid var(--edge); color: var(--text); font: 500 .85em var(--figures); text-align: center }
+
+.shot { display: block }
+.shot:hover { outline: 1px solid var(--ruby); outline-offset: -1px }
+.shot img { width: 100% }
+@media (min-width: 701px) { .stack { min-width: 640px } }
+@media (max-width: 700px) {
+  .wide-only, .stack thead { display: none }
+  .stack, .stack tbody, .stack tr, .stack th, .stack td { display: block; width: auto !important }
+  .stack tr { padding: 14px 0 16px; border-bottom: 1px solid var(--hairline) }
+  .stack th, .stack td { padding: 0; border: 0 }
+  .stack.stack tbody th { margin-bottom: 4px; color: var(--text); font-weight: 600; font-size: 1.02rem }
+  .stack td { padding-top: 5px }
+  .stack td::before { content: attr(data-head); display: block; color: var(--faint); font-size: .82rem; line-height: 1.4 }
+}
+
+.verdicts li { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 14px; padding: 9px 0; border-bottom: 1px solid var(--hairline) }
+.verdicts b { font: 600 1rem/1.4 var(--display) }
+.verdicts span { grid-row: 2; grid-column: 1 / -1; color: var(--faint); font-size: .875rem; line-height: 1.4 }
+.verdicts em { grid-column: 3; font: 500 1rem/1.4 var(--figures); font-variant-numeric: tabular-nums }
+.verdicts li:first-child b { font-size: 1.4rem }
+.verdicts li:first-child em { font-size: 1.25rem }
+
+input[type=range] { --at: 0%; appearance: none; width: 100%; height: 28px; margin: 0; background: linear-gradient(var(--ruby), var(--ruby)) 0 50% / var(--at) 2px no-repeat, linear-gradient(var(--edge), var(--edge)) 0 50% / 100% 2px no-repeat; cursor: pointer }
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 14px; height: 26px; background: var(--text); clip-path: polygon(30% 0, 70% 0, 100% 24%, 100% 76%, 70% 100%, 30% 100%, 0 76%, 0 24%) }
+input[type=range]::-moz-range-thumb { width: 14px; height: 26px; border: 0; border-radius: 0; background: var(--text); clip-path: polygon(30% 0, 70% 0, 100% 24%, 100% 76%, 70% 100%, 30% 100%, 0 76%, 0 24%) }
+input[type=range]:focus-visible { outline-offset: 4px }
+
+.foot { margin-top: var(--section); background: var(--charcoal); border-top: 1px solid var(--hairline) }
+.foot-inner { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 40px var(--gap); padding-block: 56px 40px }
+.foot-brand { display: flex; gap: 18px; align-items: flex-start; max-width: 460px }
+.foot-brand .logo { flex: none }
+.foot nav { display: flex; flex-wrap: wrap; gap: 8px 28px; justify-content: flex-end; align-content: flex-start }
+.foot nav a { padding-block: 4px; text-decoration-color: transparent }
+.foot nav a:hover { text-decoration-color: var(--ruby-lit) }
+.foot-legal { grid-column: 1 / -1; padding-top: 22px; border-top: 1px solid var(--hairline); font-size: .875rem; color: var(--faint) }
+
+@media (max-width: 860px) {
+  .bar-inner { gap: 12px }
+  .bar-download { margin-left: auto }
+  .menu { display: flex; align-items: center; gap: 9px; order: 3; min-height: 44px; margin-right: -8px; padding: 0 8px; background: none; border: 0; color: var(--text); font: .92rem var(--sans); cursor: pointer }
+  .menu-lines { width: 18px; height: 11px; border-block: 2px solid; transition: height .2s var(--out) }
+  [aria-expanded=true] .menu-lines { height: 2px; border-bottom: 0 }
+  .tabs { position: absolute; inset: 100% 0 auto; flex-direction: column; background: var(--charcoal); border-bottom: 1px solid var(--edge); padding: 6px 0 14px; visibility: hidden; opacity: 0; transform: translateY(-8px); transition: opacity .18s, transform .22s var(--out), visibility 0s .2s }
+  .tabs.open { visibility: visible; opacity: 1; transform: none; transition-delay: 0s }
+  .tabs a { padding: 13px var(--gap); font-size: 1.05rem }
+  .tabs a::after { inset: auto auto 6px var(--gap); width: 34px }
+  .foot-inner { grid-template-columns: 1fr }
+  .foot nav { justify-content: flex-start }
+}
+@media (max-width: 420px) { .menu-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) } }

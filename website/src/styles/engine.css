@@ -1,0 +1,115 @@
+.ledger { background: var(--charcoal); border-block: 1px solid var(--hairline); padding-block: clamp(48px, 6vw, 84px) }
+.ledger-head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px clamp(40px, 6vw, 100px); align-items: end; margin-bottom: 36px }
+.ledger-table { min-width: 1180px; table-layout: fixed; border-collapse: separate; border-spacing: 2px 0; text-align: center; font-size: .9rem; line-height: 1.35 }
+.ledger-table th, .ledger-table td { padding: 9px 0 10px; border: 0; text-align: center }
+.ledger-table thead th { color: var(--faint); font: 500 .92rem var(--figures); border-bottom: 1px solid var(--edge) }
+.ledger-table b { display: block; color: var(--muted); font: 600 .92rem/1.4 var(--display) }
+.ledger-table span { font: 500 .86rem var(--figures); color: var(--faint); font-variant-numeric: tabular-nums }
+.ledger-table tr:first-child b { color: var(--text) }
+.ledger-table .hit { background: var(--ruby) }
+.ledger-table .hit b { color: #fff }
+.ledger-table .hit span { color: #FFECEF }
+.ledger-table tfoot td { padding-top: 14px; color: var(--faint); font: 500 .82rem var(--figures) }
+.ledger .small { max-width: 60em; margin-top: 18px }
+
+.bitboard { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 30px 44px; align-items: start }
+.bitboard-board { position: relative }
+.attacks rect { fill: var(--ruby); opacity: .62 }
+.attacks .from { fill: none; stroke: var(--text); stroke-width: 6; opacity: 1 }
+.bitboard .board .attacks { mix-blend-mode: normal }
+.squares { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(8, 1fr) }
+.squares button { background: none; border: 0; padding: 0; cursor: pointer }
+.squares button:hover { background: rgb(255 255 255 / .16) }
+.squares button:focus-visible { outline-offset: -3px }
+.bitboard-side > p { margin-bottom: 14px }
+.bitboard dl div { display: grid; grid-template-columns: 7em 1fr; padding: 7px 0; border-bottom: 1px solid var(--hairline) }
+.bitboard dt { color: var(--faint) }
+.bitboard dd { font-family: var(--figures); font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.bits { display: grid; grid-template-columns: repeat(8, 1.5em); margin-top: 18px; font: 500 .9rem/1.5em var(--figures); text-align: center; color: #857B83 }
+.bits i { font-style: normal }
+.bits .set { background: var(--ruby); color: #fff }
+
+.rules th:first-child { width: 21% }
+.rules th:nth-child(2) { width: 43% }
+.rules td:last-child { color: var(--text) }
+
+.ladder { counter-reset: step; margin-block: 24px 26px; border-top: 1px solid var(--edge) }
+.ladder li { display: grid; grid-template-columns: 13em 1fr; gap: 20px; padding: 13px 0 13px calc(var(--n, 0) * 22px); border-bottom: 1px solid var(--hairline) }
+.ladder li:nth-child(2) { --n: 1 } .ladder li:nth-child(3) { --n: 2 } .ladder li:nth-child(4) { --n: 3 } .ladder li:nth-child(5) { --n: 4 } .ladder li:nth-child(6) { --n: 5 }
+.ladder b { position: relative; font: 600 1.05rem/1.5 var(--display) }
+.ladder li:first-child b { color: var(--ruby-text) }
+.ladder span { color: var(--muted) }
+
+.knowledge { columns: 2; column-gap: 48px; margin-block: 24px 10px }
+.knowledge div { break-inside: avoid; padding: 10px 0 12px; border-top: 1px solid var(--hairline) }
+.knowledge dt { font-weight: 600 }
+.knowledge dd { color: var(--muted); font-size: .95rem; line-height: 1.5 }
+.network { width: 100%; height: auto }
+.network.slim { display: none; max-width: 420px }
+.network path { stroke: var(--edge); stroke-width: .7; opacity: .75; fill: none }
+.network .unit { fill: #4b424a }
+.network .lit { fill: var(--ruby-lit) }
+.network text { fill: var(--faint); font: 400 14px var(--sans) }
+.network .value { fill: var(--text); font: 500 26px var(--figures) }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 48px; margin-bottom: 26px }
+.pair h3 { margin-top: 0 }
+
+.levels { max-width: 620px }
+.levels td, .levels tbody th { padding-block: 8px; font-family: var(--figures); font-weight: 500; font-variant-numeric: tabular-nums }
+.picks div { display: grid; grid-template-columns: 3.2em 1fr; gap: 12px; align-items: center; margin-top: 3px }
+.picks b { font: 500 1rem var(--figures); color: var(--muted) }
+.picks p { display: flex; max-width: none; gap: 2px }
+.picks span { flex: 1 1 0; min-width: 0; height: 30px; padding-left: 9px; overflow: hidden; color: var(--muted); font-size: .85rem; line-height: 30px; white-space: nowrap }
+.picks i { font-style: normal }
+.picks small { margin-left: 5px; font: 500 .82rem var(--figures) }
+.picks .hit { background: var(--ruby); color: #fff }
+.picks .s1 { background: #342d33 } .picks .s2 { background: #292328 } .picks .s3 { background: #1f1b1f }
+
+.profiles { min-width: 860px; border-collapse: separate; border-spacing: 2px; font-size: .9rem }
+.profiles thead th { height: 128px; padding: 0; vertical-align: bottom; border: 0 }
+.profiles thead td { background: none }
+.profiles thead span { display: block; width: 1.6em; margin-inline: auto; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; color: var(--muted) }
+.profiles tbody th, .profiles thead td { position: sticky; left: 0; z-index: 1; background: var(--onyx) }
+.hint { display: none; margin-top: -20px }
+.profiles tbody th { padding: 5px 14px 5px 0; border: 0; font-weight: 400; white-space: nowrap }
+.profiles td { width: 7%; padding: 5px 0; border: 0; background: var(--charcoal); text-align: center; font: 500 .92rem/1.6 var(--figures); color: var(--text) }
+.profiles .more-of { background: color-mix(in srgb, var(--ruby) var(--by), var(--charcoal)) }
+.profiles .less-of { background: color-mix(in srgb, #7E98AE calc(var(--by) * .75), var(--charcoal)) }
+
+.forest li { display: grid; grid-template-columns: 13.5em 1fr 3em 7.6em; gap: 16px; align-items: center; padding: 4px 0; color: var(--muted); font-size: .95rem; line-height: 1.35 }
+.forest small { color: var(--faint); font-size: .82rem; white-space: nowrap }
+.forest li > small { font-family: var(--figures); font-variant-numeric: tabular-nums; text-align: right }
+.forest i { position: relative; height: 24px; font-style: normal; background: linear-gradient(var(--edge), var(--edge)) var(--zero) 0 / 1px 100% no-repeat }
+.forest i::before { content: ""; position: absolute; left: var(--from); right: calc(100% - var(--to)); top: 9px; height: 6px; background: #5d525b }
+.forest i::after { content: ""; position: absolute; left: calc(var(--at) - 4px); top: 5px; width: 8px; height: 14px; background: var(--muted); clip-path: polygon(30% 0, 70% 0, 100% 24%, 100% 76%, 70% 100%, 30% 100%, 0 76%, 0 24%) }
+.forest .sure::before { background: var(--ruby) }
+.forest .sure::after { background: #fff }
+.forest em { font: 500 .95rem var(--figures); text-align: right; color: var(--text); font-variant-numeric: tabular-nums }
+.forest .axis { margin: 8px 0 4px; border-bottom: 1px solid var(--edge) }
+.forest .axis em, .forest .axis small { color: var(--faint); font: 400 .82rem var(--sans) }
+.forest .axis i { background: none }
+.forest .axis i::before, .forest .axis i::after { display: none }
+.forest .axis b { position: absolute; left: var(--at); transform: translateX(-50%); color: var(--faint); font: 500 .82rem/24px var(--figures) }
+.column .big { max-width: 22em; margin-bottom: 18px; font: 400 clamp(1.4rem, 1.1rem + 1.2vw, 1.95rem)/1.3 var(--display); letter-spacing: -.01em; color: var(--text) }
+
+@media (max-width: 760px) {
+  .hint { display: block }
+  .ledger-table { display: grid; grid-template-rows: 26px repeat(20, auto); grid-template-columns: 1.6em repeat(4, minmax(0, 1fr)) 3.4em; grid-auto-flow: column; min-width: 0; gap: 2px }
+  .ledger-table thead, .ledger-table tbody, .ledger-table tfoot, .ledger-table tr { display: contents }
+  .ledger-table tr::before { content: attr(data-rank); color: var(--faint); font-size: .8rem; line-height: 24px; text-align: center }
+  .ledger-table th, .ledger-table td { padding: 4px 0 5px }
+  .ledger-table thead th, .ledger-table tfoot td { align-self: center; padding: 0; border: 0 }
+  .ledger-table b { font-size: .86rem }
+  .ledger-table span { font-size: .78rem }
+  .ledger-head, .bitboard, .pair { grid-template-columns: minmax(0, 1fr) }
+  .knowledge { columns: 1 }
+  .ladder li { grid-template-columns: 1fr; gap: 2px; padding-left: calc(var(--n, 0) * 9px) }
+  .forest li { grid-template-columns: 1fr auto auto; gap: 0 12px; padding: 7px 0 }
+  .forest li i { grid-row: 2; grid-column: 1 / -1 }
+  .forest .axis em { visibility: hidden }
+  .network.broad { display: none }
+  .network.slim { display: block }
+  .picks div { grid-template-columns: 2.6em 1fr }
+  .picks span:not(.hit) small { display: none }
+  .picks span { padding-left: 3px; font-size: .75rem }
+}

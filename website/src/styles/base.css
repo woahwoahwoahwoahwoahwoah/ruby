@@ -1,0 +1,33 @@
+*, *::before, *::after { box-sizing: border-box }
+html { background: var(--onyx); color-scheme: dark; scroll-padding-top: calc(var(--bar) + 28px); -webkit-text-size-adjust: 100%; scrollbar-color: var(--edge) var(--onyx) }
+body { margin: 0; color: var(--text); font: 1rem/1.62 var(--sans); overflow-wrap: break-word }
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure, fieldset, blockquote { margin: 0; padding: 0 }
+ul, ol { list-style: none }
+fieldset { border: 0; min-width: 0 }
+img, svg { display: block; max-width: 100% }
+img { height: auto }
+h1, h2, h3, h4 { font-family: var(--display); font-weight: 600; line-height: 1.12; text-wrap: balance }
+h1 { font-size: clamp(2.6rem, 1.6rem + 3.6vw, 4.1rem); letter-spacing: -.028em; line-height: 1.03 }
+h2 { font-size: clamp(1.85rem, 1.4rem + 1.7vw, 2.7rem); letter-spacing: -.02em }
+h3 { font-size: 1.25rem; letter-spacing: -.006em; line-height: 1.25 }
+h4 { font-size: 1.05rem; line-height: 1.35 }
+p { color: var(--muted); text-wrap: pretty }
+p strong, p b, li b, dd b { color: var(--text); font-weight: 600 }
+a { color: var(--text); text-decoration-color: var(--ruby); text-decoration-thickness: 1px; text-underline-offset: .24em; transition: color .15s, text-decoration-color .15s }
+a:hover { color: #fff; text-decoration-color: var(--ruby-lit); text-decoration-thickness: 2px }
+code { font: .9em/1.5 var(--code) }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 3px }
+::selection { background: var(--ruby); color: #fff }
+[hidden] { display: none !important }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+.sprites { position: absolute; width: 0; height: 0 }
+.skip { position: fixed; left: 12px; top: -60px; z-index: 20; padding: 10px 16px; background: var(--ruby); color: #fff }
+.skip:focus { top: 10px }
+.wide { width: min(100%, 1440px); margin-inline: auto; padding-inline: var(--gap) }
+.lead { font-size: clamp(1.12rem, 1rem + .5vw, 1.32rem); line-height: 1.55; color: var(--text) }
+.small { font-size: .875rem; line-height: 1.55; color: var(--faint) }
+.more { font-weight: 600 }
+.more::after { content: ""; display: inline-block; width: .42em; height: .42em; margin-left: .5em; border: solid var(--ruby-lit); border-width: 2px 2px 0 0; transform: translateY(-.08em) rotate(45deg); transition: transform .2s var(--out) }
+.more:hover::after { transform: translate(3px, -.08em) rotate(45deg) }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important } }

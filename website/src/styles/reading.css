@@ -1,0 +1,118 @@
+.page-head { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); gap: 24px clamp(40px, 6vw, 100px); align-items: end; padding-block: clamp(52px, 6.4vw, 92px) clamp(36px, 3.6vw, 52px) }
+.page-head > div { display: grid; gap: 14px }
+.reading { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0 clamp(40px, 6vw, 110px) }
+.contents { position: sticky; top: calc(var(--bar) + 32px); align-self: start; max-height: calc(100vh - var(--bar) - 64px); overflow-y: auto; margin-top: clamp(44px, 5vw, 72px); scrollbar-width: thin }
+.contents-toggle { display: none }
+.contents a { display: block; padding: 6px 0 6px 16px; border-left: 1px solid var(--edge); color: var(--faint); font-size: .92rem; line-height: 1.4; text-decoration: none }
+.contents a:hover { color: var(--text) }
+.contents a[aria-current] { color: var(--text); border-left: 3px solid var(--ruby); padding-left: 14px }
+.contents a:focus-visible { outline-offset: -2px }
+.column { min-width: 0; max-width: 980px }
+.column section { padding-top: var(--section) }
+.column section:first-child { padding-top: clamp(44px, 5vw, 72px) }
+.column h2 { max-width: 18em; margin-bottom: 22px }
+.column h3 { margin: 36px 0 10px }
+.column h4 { margin: 26px 0 6px }
+.column p, .column .plain-list { max-width: 44em }
+.column p + p { margin-top: 14px }
+.column .scroll, .column figure, .column .code { margin-block: 26px 30px }
+.column figure h3 { margin-top: 0 }
+.column .source { margin-top: 26px; font-size: .875rem; color: var(--faint) }
+.column .source a { font-family: var(--code); font-size: .82rem }
+.plain-list { display: grid; gap: 8px; margin-top: 12px }
+.plain-list li { position: relative; padding-left: 22px; color: var(--muted) }
+.plain-list li::before { content: ""; position: absolute; left: 0; top: .62em; width: 8px; height: 8px; background: var(--ruby); clip-path: polygon(30% 0, 100% 0, 100% 70%, 70% 100%, 0 100%, 0 30%) }
+.code { position: relative; background: var(--charcoal); border: 1px solid var(--hairline) }
+.code pre { margin: 0; padding: 18px 22px; overflow-x: auto; scrollbar-width: thin }
+.code code { font-size: .86rem; line-height: 1.7; color: var(--text) }
+.code button { position: absolute; top: 8px; right: 8px; min-height: 30px; padding: 3px 12px; background: var(--raised); border: 1px solid var(--edge); color: var(--muted); font: .82rem var(--sans); cursor: pointer }
+.code button:hover { color: var(--text) }
+
+@media (max-width: 1100px) {
+  .reading { grid-template-columns: minmax(0, 1fr) }
+  .contents { position: sticky; top: var(--bar); z-index: 5; margin: 0 calc(var(--gap) * -1); max-height: none; overflow: visible; background: var(--charcoal); border-block: 1px solid var(--hairline) }
+  .contents-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 46px; padding: 0 var(--gap); background: none; border: 0; color: var(--text); font: 1rem var(--sans); cursor: pointer }
+  .contents-toggle::after { content: ""; width: 8px; height: 8px; border: solid var(--ruby-lit); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform .2s var(--out) }
+  .contents-toggle[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg) }
+  .contents ul { display: none; position: absolute; inset: 100% 0 auto; max-height: 60vh; overflow-y: auto; padding: 4px var(--gap) 16px; background: var(--charcoal); border-bottom: 1px solid var(--edge) }
+  .contents-toggle[aria-expanded=true] + ul { display: block }
+  .contents a { padding-block: 9px }
+  .js-off .contents ul { display: block; position: static }
+  html { scroll-padding-top: calc(var(--bar) + 76px) }
+}
+@media (max-width: 860px) { .page-head { grid-template-columns: minmax(0, 1fr) } }
+.features .intro { margin-bottom: 30px; color: var(--text); font-size: 1.15rem; line-height: 1.55 }
+.feature { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 9fr); gap: 6px 40px; padding: 20px 0 22px; border-top: 1px solid var(--hairline) }
+.column .feature h3 { margin: 0; font-size: 1.08rem; line-height: 1.5 }
+.feature .scroll { margin-block: 16px 18px }
+.feature table { font-size: .92rem }
+.feature th, .feature td { padding-block: 8px }
+.feature .scroll + p { margin-top: 0 }
+.column .features figure { margin-block: 26px 34px }
+.features figure img { border: 1px solid var(--hairline) }
+.side { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px 44px; align-items: center; margin-block: 20px 30px }
+.side.turned { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr) }
+.side.windows { grid-template-columns: 1fr 1fr; gap: 24px }
+.column .side figure { margin: 0 }
+.side .feature { grid-template-columns: minmax(0, 1fr) }
+.side > div > .feature:first-child { border-top: 0 }
+.column .features .deduction, .deduction { display: grid; grid-template-columns: 1fr 1fr 1.15fr; gap: 24px 28px; align-items: start }
+.deduction > div p { margin-top: 8px; font-size: .9rem }
+.deduction dl div { padding: 0 0 10px; margin-bottom: 10px; border-bottom: 1px solid var(--hairline) }
+.deduction dt { color: var(--faint); font-size: .875rem }
+.deduction .found { font: 600 1.7rem/1.3 var(--display) }
+.ruler ol { position: relative; height: 118px; background: linear-gradient(90deg, #0b0a0c, #5B5356 50%, #EEEAEC) 1px 1px / calc(100% - 2px) 12px no-repeat, linear-gradient(var(--edge), var(--edge)) 0 0 / 100% 14px no-repeat }
+.ruler li { position: absolute; left: var(--at); top: 14px; width: 9.6em; padding-top: 16px; transform: translateX(-50%); text-align: center }
+.ruler li::before { content: ""; position: absolute; left: 50%; top: 0; width: 1px; height: 11px; background: var(--ruby-lit) }
+.ruler b { display: block; font: 600 1.35rem/1.2 var(--figures) }
+.ruler span { display: block; margin-top: 3px; color: var(--muted); font-size: .85rem; line-height: 1.35 }
+.clock li { display: grid; grid-template-columns: 6.6em 1fr; align-items: center; padding: 5px 0 }
+.clock li > div { position: relative; height: 38px }
+.clock li b { font: 600 1rem var(--display) }
+.clock li span { position: absolute; left: var(--from); right: calc(100% - var(--to) + 2px); inset-block: 0; padding-left: 12px; overflow: hidden; background: var(--graphite); color: var(--muted); font-size: .9rem; line-height: 38px; white-space: nowrap }
+.clock .busy { background: var(--edge); color: var(--text) }
+.clock .wait { background: none; border: 1px dashed var(--edge); line-height: 36px }
+.clock .move { background: var(--ruby); color: #fff }
+.column .clock-axis { position: relative; max-width: none; height: 26px; margin-left: 6.6em; border-top: 1px solid var(--edge) }
+.clock-axis span { position: absolute; left: var(--at); padding-top: 5px; transform: translateX(-50%); color: var(--faint); font: 500 .82rem var(--figures); white-space: nowrap }
+.clock-axis span:first-child { transform: none }
+.clock-axis span:last-child { transform: translateX(-100%) }
+.side.config { align-items: start }
+.config > div:first-child { display: grid; gap: 14px }
+.config .code { margin: 0 }
+.column .config p + p { margin: 0 }
+.table-title { font-size: 1.08rem }
+@media (max-width: 760px) {
+  .feature { grid-template-columns: minmax(0, 1fr) }
+  .side, .side.turned { grid-template-columns: minmax(0, 1fr) }
+  .side.turned figure { order: -1 }
+  .deduction { grid-template-columns: 1fr 1fr; gap: 16px }
+  .deduction dl { grid-column: 1 / -1 }
+  .ruler ol { display: grid; gap: 10px; height: auto; padding-left: 26px; background: linear-gradient(#0b0a0c, #5B5356 50%, #EEEAEC) 1px 1px / 8px calc(100% - 2px) no-repeat, linear-gradient(var(--edge), var(--edge)) 0 0 / 10px 100% no-repeat }
+  .ruler li { position: relative; left: 0; top: 0; width: auto; padding: 0; transform: none; display: grid; grid-template-columns: 4.2em 1fr; align-items: baseline; text-align: left }
+  .ruler li::before { left: -16px; top: .85em; width: 10px; height: 1px }
+  .clock li { grid-template-columns: 1fr }
+  .column .clock-axis { margin-left: 0 }
+}
+@media (max-width: 480px) { .side.windows { grid-template-columns: minmax(0, 1fr) } }
+.numbered { counter-reset: step; display: grid; gap: 14px; margin-bottom: 24px }
+.numbered li { position: relative; max-width: 44em; padding-left: 44px; color: var(--muted); counter-increment: step }
+.numbered li::before { content: counter(step); position: absolute; left: 0; top: 1px; width: 24px; height: 26px; background: var(--ruby); color: #fff; font: 500 1rem/26px var(--figures); text-align: center; clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px) }
+.note { margin-top: 18px !important; padding: 14px 18px; background: var(--charcoal); border: 1px solid #54452f; color: var(--text) }
+.column p code, .column li code, .column td code, .column th code { padding: 1px 6px 2px; background: var(--raised); color: var(--text) }
+.column .actions { margin-top: 4px }
+details { border-top: 1px solid var(--hairline) }
+details:last-of-type { border-bottom: 1px solid var(--hairline) }
+.column section > p + details, .column .wide-only + details { margin-top: 26px }
+summary { display: flex; align-items: center; gap: 14px; padding: 15px 0; font: 600 1.08rem/1.4 var(--display); cursor: pointer; list-style: none }
+summary::-webkit-details-marker { display: none }
+summary::before { content: ""; flex: none; width: 11px; height: 7px; background: var(--faint); clip-path: polygon(0 0, 100% 0, 50% 100%); transform: rotate(-90deg); transition: transform .2s var(--out), background .15s }
+summary:hover::before, [open] > summary::before { background: var(--ruby-lit) }
+[open] > summary::before { transform: none }
+.fold { padding: 0 0 22px 25px }
+.fold .scroll { margin-block: 0 6px }
+.fold th:first-child { width: 34% } .fold th:nth-child(2) { width: 22% }
+.troubles th:first-child { width: 28% } .troubles th:nth-child(2) { width: 31% }
+.lost { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 48px clamp(40px, 7vw, 120px); align-items: center; padding-block: clamp(56px, 8vw, 110px) 0 }
+.lost .lead { margin: 20px 0 30px }
+@media (max-width: 760px) { .lost { grid-template-columns: minmax(0, 1fr) } .fold { padding-left: 0 } }
