@@ -6,7 +6,7 @@
 
 **Finds the chessboard on your screen, reads the position and shows what a chess engine would play.**
 
-[![Version 1.1.0](https://img.shields.io/badge/version-1.1.0-C81E3A?style=flat-square&labelColor=191619)](#installation-and-setup)
+[![Version 1.2.0](https://img.shields.io/badge/version-1.2.0-C81E3A?style=flat-square&labelColor=191619)](#installation-and-setup)
 [![Windows 10 and 11, 64-bit](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-C81E3A?style=flat-square&labelColor=191619)](#system-requirements)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-C81E3A?style=flat-square&labelColor=191619)](#building-from-source)
 [![Qt 6.12](https://img.shields.io/badge/Qt-6.12-C81E3A?style=flat-square&labelColor=191619)](#building-from-source)
@@ -74,17 +74,15 @@ Ruby is written in C++20 with a Qt Quick interface. The detection engine, the ga
 
 ## Features
 
-### New since version 1.1.0
+### New in version 1.2.0
 
 - **[Explanations in plain English](#5-let-ruby-explain-the-moves)** that say why a recommended move is good, on the Advisor page and next to the board, from a few words to a short paragraph. Every reason is checked on the board first. If none can be established, Ruby says nothing.
 - **[Floating Depth / Elo](#floating-depth--elo),** which changes the strength of an engine with the number of the move, for example from a strong opening to a weaker endgame.
 - **[Instant Humanization](#instant-humanization)** with mistakes on purpose, as often and as big as you want them. Its **Fluid** mode decides both anew for every position.
 - **A look ahead for Maia-3,** which until now judged every position at a single glance.
-- **Prolonged Humanization** is the new name of what version 1.1.0 calls Humanization. It works as before and has nothing to do with the instant kind.
+- **Prolonged Humanization** is the new name of what version 1.1.0 called Humanization. It works as before and has nothing to do with the instant kind.
 - **[Configuration files](#configuration-files) of version 3,** which hold the new settings too. Older files still load.
 - **A crash is fixed** that could happen in version 1.1.0 if you changed an engine setting and a move was played before the engine had answered again.
-
-The ZIP file of version 1.1.0 does not contain any of this yet. If the Releases page has nothing newer, you can [build Ruby from source](#building-from-source).
 
 ### New in version 1.1.0
 
@@ -288,7 +286,7 @@ Nothing else has to be installed. Qt, OpenCV, the Visual C++ libraries and all t
 
 ### Download and start
 
-1. Download `Ruby-1.1.0-windows-x64.zip` from the [Releases](https://github.com/woahwoahwoahwoahwoahwoah/ruby/releases) page. The file is about 550 MB in size.
+1. Download `Ruby-1.2.0-windows-x64.zip` from the [Releases](https://github.com/woahwoahwoahwoahwoahwoah/ruby/releases) page. The file is about 550 MB in size.
 2. Right-click the file, choose **Extract All** and pick a folder you can write to, for example `Documents\Ruby`. Do not start Ruby from inside the ZIP file.
 3. Open the folder and start `Ruby.exe`.
 
@@ -937,7 +935,7 @@ The finished app is in `build\Release`. The build puts everything Ruby needs bes
 cpack --config build\CPackConfig.cmake -C Release
 ```
 
-This writes `build\package\Ruby-1.1.0-windows-x64.zip`, the file that goes on the Releases page.
+This writes `build\package\Ruby-1.2.0-windows-x64.zip`, the file that goes on the Releases page.
 
 ### What the build produces
 
