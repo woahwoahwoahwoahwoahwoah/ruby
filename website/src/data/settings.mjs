@@ -118,5 +118,5 @@ export const example = `{
         "variation": "low",
         "variationEvery": 3
     },
-    "version": 2
+    "version": 3
 }`

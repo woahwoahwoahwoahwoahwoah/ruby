@@ -40,7 +40,7 @@ const lanes = [
 ]
 
 const wire = [
-  ['>', 'uci'], ['<', 'id name Ruby 1.1'], ['<', 'uciok'], ['>', 'setoption name MultiPV value 3'],
+  ['>', 'uci'], ['<', 'id name Ruby 1.2'], ['<', 'uciok'], ['>', 'setoption name MultiPV value 3'],
   ['>', 'position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 moves e2e4 e7e6 d2d4 d7d5 b1c3 g8f6 e4e5 f6d7 g1f3 f8b4 f1d3 e8g8'],
   ['>', 'go movetime 10000'], ['<', 'info depth 18 seldepth 25 multipv 1 score cp 434 nodes 1020136 pv d3h7 g8h8 f3g5'], ['<', 'bestmove d3h7'],
 ]
@@ -193,7 +193,7 @@ const steps = [
   ['Press F5', 'Open any chessboard on your screen and start the detection. Ruby looks for new boards about once a second.'],
 ]
 const get = `<section class="get" id="download"><div class="wide get-inner">
-<div class="get-main"><h2>Download Ruby</h2><p class="lead">Version <span data-release="version">${release.version}</span>, released on <time datetime="${release.date}" data-release="date">December 25, 2026</time>. Free, open source and complete, with all three engines in one ZIP file.</p>
+<div class="get-main"><h2>Download Ruby</h2><p class="lead">Version <span data-release="version">${release.version}</span>, released on <time datetime="${release.date}" data-release="date">December 26, 2026</time>. Free, open source and complete, with all three engines in one ZIP file.</p>
 <p class="actions">${download('Download Ruby')}${github('Visit GitHub')}</p>
 <dl class="get-facts"><div><dt>File</dt><dd data-release="file">Ruby-${release.version}-windows-x64.zip</dd></div><div><dt>Size</dt><dd data-release="size">547 MB</dd></div>
 <div><dt>SHA-256</dt><dd class="hash" data-release="sha">${release.sha256}</dd></div><div><dt>More</dt><dd><a href="${site.releases}">All versions and release notes</a></dd></div></dl></div>

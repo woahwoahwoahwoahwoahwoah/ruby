@@ -12,7 +12,7 @@ export function logo(size) {
   return small.replace(/id="f/g, `id="${own}`).replace(/url\(#f/g, `url(#${own}`).replace('<svg', `<svg class="logo" width="${size}" height="${size}" aria-hidden="true"`)
 }
 
-export const next = upcoming ? '<span class="next" title="Not part of the 1.1.0 download yet">Next version</span>' : ''
+export const next = upcoming ? '<span class="next" title="Not part of the current download yet">Next version</span>' : ''
 
 export const download = (text = 'Download for Windows') => `<a class="button" data-release="download" href="${release.download}">${text}</a>`
 export const github = (text = 'View on GitHub') => `<a class="button plain" href="${site.repository}">${text}</a>`

@@ -29,7 +29,7 @@ Windows desktop. Boards from websites, programs, videos and PDFs. UCI as the pro
 ## Capabilities and Constraints
 
 - Facts come from README.md, ruby_engine/README.md, c/README.md, maia/README.md and the source code of this repository.
-- The latest release is 1.1.0. Move explanations, Floating Depth / Elo, Instant Humanization, Fluid and the look ahead of Maia-3 come with the version after it and are marked as such (confirmed).
+- The latest release is 1.2.0. It contains every feature the site describes. Features of a later version are marked until it is released (confirmed).
 - Ruby shows moves. It never clicks, types or plays them.
 - Ratings are targets on engine scales and never FIDE ratings. Measurements are quoted with their conditions.
 

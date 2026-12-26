@@ -27,7 +27,7 @@ const install = `<section id="install"><h2>Install Ruby</h2>
 ${table(['In the folder', 'What it is'], [['<code>Ruby.exe</code>', 'The app'], ['<code>engines</code>', 'Ruby Engine, Stockfish 19, Maia-3 and its models'], ['<code>runtime</code>', 'Qt, OpenCV and the other libraries the app needs'], ['<code>licenses</code>', 'Licenses, notices and the source code that belongs to the engines']])}
 <h3>If Windows warns you</h3>
 <p>Ruby isn't digitally signed, so Windows SmartScreen may show a warning at the first start. If you downloaded it from the <a href="${site.releases}">Releases page</a>, choose <b>More info</b> and then <b>Run anyway</b>. To make sure the file is the right one, compare its checksum with the one in the <a href="index.html#download">download section</a>:</p>
-${code('Get-FileHash .\\Ruby-1.1.0-windows-x64.zip')}
+${code(`Get-FileHash .\\Ruby-${release.version}-windows-x64.zip`)}
 <h3>If it doesn't start</h3>
 ${table(['What you see', 'What to do'], [
   ['"The application has failed to start because its side-by-side configuration is incorrect"', 'The runtime folder is missing. Extract the whole ZIP file and leave Ruby.exe next to it.'],
@@ -81,7 +81,7 @@ const configurations = `<section id="configuration-files"><h2>Configuration file
 <p>Under <b>Configurations</b> on the Engine page you can store all settings of the current engine under a name, load them again and move them as JSON files from one computer to another. This one makes Ruby Engine play tactically at about 1800, with more sacrifices than the style has by itself, natural habits and a new personality every three matches:</p>
 ${code(example)}
 <p><code>engine</code> is <code>ruby</code>, <code>stockfish-19</code> or <code>maia-3</code>. A <code>0</code> stands for maximum, automatic or no limit, depending on the setting. Settings that are left out get their default. Ruby checks every value when it loads a file and tells you what is wrong with it.</p>
-${next ? '<p data-upcoming>Version 1.1.0 writes files of version 2. The next one writes version 3, which adds the new settings, and still reads the older files.</p>' : ''}</section>`
+<p>Ruby 1.2.0 writes files of version 3 and still reads the older ones. Ruby 1.1.0 can't open files of version 3.</p></section>`
 
 const shortcuts = `<section id="shortcuts"><h2>Shortcuts</h2>
 ${table(['Keys', 'Action'], [
